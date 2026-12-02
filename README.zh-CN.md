@@ -10,6 +10,23 @@
 
 ## 安装
 
+### Linux x86_64 解压即用版（Rust 预发布）
+
+压缩包包含可执行文件和自带索引的示例 BAM，无需单独安装 Python、Conda、SAMtools 或 GenMap。将下面两个文件下载到同一目录。[Linux x86_64 压缩包](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz) · [SHA-256 校验文件](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz.sha256)
+
+```bash
+sha256sum -c mapploid-0.10.5-rust.1-linux-x86_64.tar.gz.sha256
+tar -xzf mapploid-0.10.5-rust.1-linux-x86_64.tar.gz
+cd mapploid-0.10.5-rust.1-linux-x86_64
+./mapploid prepare --reference example/reference.fa --out demo_assets
+./mapploid call --assets demo_assets --bam example/synthetic_3x.bam --out demo_result
+cat demo_result/result.tsv
+```
+
+示例使用默认 100 bp k-mer，预期 `synthetic_3x` 的结果为 `3x`、`CALLED`。
+
+### Python 安装
+
 安装环境： Linux系统、 Python 3.10+、 NumPy 1.26+、
 SciPy 1.11+、pysam 0.22+、matplotlib 3.8+、SAMtools 和 GenMap。
 

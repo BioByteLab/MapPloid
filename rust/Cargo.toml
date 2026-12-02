@@ -1,0 +1,24 @@
+[package]
+name = "mapploid"
+version = "0.10.5-rust.1"
+edition = "2021"
+license = "MIT"
+rust-version = "1.88"
+publish = false
+description = "Native Rust implementation of the MapPloid ploidy caller"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4.5", features = ["derive"] }
+rust-htslib = { version = "0.46", default-features = false }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+blake2b_simd = "1"
+rayon = "1"
+fs2 = "0.4"
+flate2 = "1"
+font8x8 = "0.3"
+crc32fast = "1"
+
+[patch.crates-io]
+hts-sys = { path = "vendor/hts-sys" }

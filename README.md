@@ -10,6 +10,23 @@ Infer sample ploidy from allele frequencies in high-mappability reference region
 
 ## Installation
 
+### Linux x86_64 portable executable (Rust pre-release)
+
+The archive includes the executable and a small indexed example BAM. It runs without a separate Python, Conda, SAMtools or GenMap installation. Download both files to the same directory. [Linux x86_64 archive](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz) · [SHA-256 checksum](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz.sha256)
+
+```bash
+sha256sum -c mapploid-0.10.5-rust.1-linux-x86_64.tar.gz.sha256
+tar -xzf mapploid-0.10.5-rust.1-linux-x86_64.tar.gz
+cd mapploid-0.10.5-rust.1-linux-x86_64
+./mapploid prepare --reference example/reference.fa --out demo_assets
+./mapploid call --assets demo_assets --bam example/synthetic_3x.bam --out demo_result
+cat demo_result/result.tsv
+```
+
+The example uses the default 100 bp k-mer and should return `3x` and `CALLED` for `synthetic_3x`.
+
+### Python installation
+
 Linux, Python 3.10+, The environment below includes NumPy 1.26+,
 SciPy 1.11+, pysam 0.22+, matplotlib 3.8+, SAMtools and GenMap.
 

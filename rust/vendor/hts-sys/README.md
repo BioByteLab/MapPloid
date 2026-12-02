@@ -1,0 +1,3 @@
+This Linux x86_64 build of hts-sys keeps the public ABI bindings and kbitset wrappers from hts-sys 2.1.1, as used by rust-htslib 0.46. It builds the HTSlib 1.24 library from its official source distribution. The hts-sys 2.1.1 crate on crates.io bundles HTSlib 1.16, whose overlap handling produces different counts for some paired reads.
+
+The archive is from https://github.com/samtools/htslib/releases/download/1.24/htslib-1.24.tar.bz2 and has SHA-256 `28a8de191381c7a97a35675ceac76fa1ea95e7b678d6a2e9d600a7874e4077de`. The build enables local BAM and FASTA access. See LICENSE.md for the bindings and the LICENSE files in the archive for HTSlib and HTSCodecs.

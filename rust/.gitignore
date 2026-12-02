@@ -1,0 +1,4 @@
+/target/
+/dist/
+!/example/synthetic_3x.bam
+!/example/synthetic_3x.bam.bai
