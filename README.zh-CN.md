@@ -10,12 +10,11 @@
 
 ## 安装
 
-### Linux x86_64 解压即用版（Rust 预发布）
+### Linux x86_64 解压即用版（Rust）
 
-压缩包包含可执行文件和自带索引的示例 BAM，无需单独安装 Python、Conda、SAMtools 或 GenMap。将下面两个文件下载到同一目录。[Linux x86_64 压缩包](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz) · [SHA-256 校验文件](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz.sha256)
+压缩包包含可执行文件和自带索引的示例 BAM。[Linux x86_64 压缩包](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz)
 
 ```bash
-sha256sum -c mapploid-0.10.5-rust.1-linux-x86_64.tar.gz.sha256
 tar -xzf mapploid-0.10.5-rust.1-linux-x86_64.tar.gz
 cd mapploid-0.10.5-rust.1-linux-x86_64
 ./mapploid prepare --reference example/reference.fa --out demo_assets
@@ -56,16 +55,14 @@ python examples/quickstart/run.py
 ## MapPloid基础流程
 
 BAM 必须按坐标排序并建立索引，参考序列名称及长度须匹配。
-下例使用的 GenMap k-mer 长度为 125。
 
 ```bash
-mapploid prepare --reference genome.fa --kmer 125 --out reference_assets
+mapploid prepare --reference genome.fa --kmer 100 --out reference_assets
 mapploid call --bam sample.bam --assets reference_assets --out sample_result
 mapploid call --bam-list bams.txt --assets reference_assets --out batch_results
 ```
 
-`bams.txt` 每行一个 BAM 路径，相对路径以列表文件所在目录为基准。
-样本须使用同一参考，且 BAM 文件名不同。参考及准备参数相同时可复用参考资源。
+`bams.txt` 每行一个 BAM 路径。参考及准备参数相同时可复用参考资源。
 重复相同命令可续跑或复用校验通过的结果。
 ## 结果示例
 
@@ -88,4 +85,3 @@ mapploid call --bam-list bams.txt --assets reference_assets --out batch_results
 - [快速入门与标准流程](examples/quickstart/README.zh-CN.md)
 - [命令、输入要求及过滤参数](docs/CLI.zh-CN.md)
 - [结果、判定规则及诊断解释](docs/REPORT_GUIDE.zh-CN.md)
-- [更新记录与兼容性](CHANGELOG.zh-CN.md)
