@@ -99,17 +99,3 @@ python examples/quickstart/run.py --out /tmp/mapploid_demo_new
 输入、参数、输出选项或软件版本改变时，需要新输出目录。
 失败或中断的样本保留检查点；缺失 BAM 时，补齐文件后重复执行相同批量命令即可。
 执行详情见 `details/run.log`，结构化原因和警告见 `details/run.json`，解释见 [报告阅读指南](REPORT_GUIDE.zh-CN.md)。
-
-## 输入检查
-
-BAM 必须按坐标排序，并带 BAI 或 CSI 索引。参考序列名称和长度必须匹配。
-`--assets` 是 `prepare --out` 生成的目录，不是 FASTA 或 BED 文件。
-
-参考准备默认值：`--kmer 100`、GenMap 允许 2 个错配、`--min-region-length 10000`、`--threads 8`。
-可重复指定 `--exclude-bed` 排除指定区域。
-扣除参考缺口及排除区域后保留严格分数为 1 的区域；短区域不会跨缺口拼接。
-准备参数改变时使用新资源目录。原始 FASTA 必须保持可访问。
-
-两个主要等位基因均需通过频率区间过滤。样本名可包含字母、数字、点、下划线及连字符。
-
-精简模式仅在最终输出通过校验后清理阶段目录，正常完成的 UNCERTAIN 分析同样执行清理；`--keep-details` 保留阶段数据。同一输出目录只能由一个进程使用，样本清理不会删除参考资源。

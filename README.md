@@ -10,12 +10,11 @@ Infer sample ploidy from allele frequencies in high-mappability reference region
 
 ## Installation
 
-### Linux x86_64 portable executable (Rust pre-release)
+### Linux x86_64 portable executable (Rust)
 
-The archive includes the executable and a small indexed example BAM. It runs without a separate Python, Conda, SAMtools or GenMap installation. Download both files to the same directory. [Linux x86_64 archive](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz) · [SHA-256 checksum](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz.sha256)
+The archive includes the executable and a small indexed example BAM. [Linux x86_64 archive](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz)
 
 ```bash
-sha256sum -c mapploid-0.10.5-rust.1-linux-x86_64.tar.gz.sha256
 tar -xzf mapploid-0.10.5-rust.1-linux-x86_64.tar.gz
 cd mapploid-0.10.5-rust.1-linux-x86_64
 ./mapploid prepare --reference example/reference.fa --out demo_assets
@@ -56,16 +55,14 @@ the same directory contains `result.tsv` and PDF/PNG figures under `figures/`.
 ## Basic MapPloid workflow
 
 Use coordinate-sorted, indexed BAMs with matching reference sequence names and lengths.
-The example below uses a GenMap k-mer length of 125.
 
 ```bash
-mapploid prepare --reference genome.fa --kmer 125 --out reference_assets
+mapploid prepare --reference genome.fa --kmer 100 --out reference_assets
 mapploid call --bam sample.bam --assets reference_assets --out sample_result
 mapploid call --bam-list bams.txt --assets reference_assets --out batch_results
 ```
 
-`bams.txt` contains one BAM path per line. Relative paths resolve from the list's
-directory; samples must share a reference and have distinct BAM filenames.
+`bams.txt` contains one BAM path per line.
 Reuse reference assets for the same reference and preparation settings.
 Repeat the same command to resume or reuse verified results.
 
@@ -90,4 +87,3 @@ Reports combine observed/model-fitted distributions with a chromosome support ma
 - [Quickstart and standard workflow](examples/quickstart/README.md)
 - [Commands, input requirements and filters](docs/CLI.md)
 - [Results, decision rules and diagnostics](docs/REPORT_GUIDE.md)
-- [Changes and compatibility](CHANGELOG.md)

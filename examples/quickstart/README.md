@@ -10,7 +10,7 @@ conda activate mapploid
 
 Requirements: Python 3.10+, NumPy, SciPy, pysam, matplotlib, SAMtools and GenMap. For a first installation, run `python -m pip install .` from this version directory.
 
-## 1. One-command test (no downloads)
+## 1. Test
 
 ```bash
 python examples/quickstart/run.py
@@ -18,7 +18,6 @@ python examples/quickstart/run.py
 
 The script creates small inputs, prepares reference regions, calls ploidy and prints the command for each step.
 Expect `Quickstart passed: CALLED 3x`.
-Runtime depends on the machine; repeat the command to reuse completed results.
 
 After running the example, open these local files under `examples/quickstart/`:
 
@@ -33,13 +32,11 @@ Repeating the same command reuses completed results. Choose a new directory to r
 python examples/quickstart/run.py --out /tmp/mapploid_demo_new
 ```
 
-The example uses fixed seeds to generate a 36 kb random reference and a matching 30x synthetic BAM, and runs GenMap to calculate mappability. The script constructs the BAM directly; it does not perform real sequencing or alignment. This tests the workflow, not biological accuracy. It uses default filters, the 25,000-site minimum and 100 bootstrap replicates. The small reference may produce diagnostic warnings such as `TOO_FEW_BLOCKS`.
-
 ## 2. Standard workflow: prepare the reference once → analyze samples → read results
 
 ### Step 1: prepare inputs
 
-Use the same `genome.fa` used for BAM alignment, and a coordinate-sorted BAM with a BAI/CSI index. Reference sequence names and lengths must match. To sort and index an unprepared BAM:
+To sort and index an unprepared BAM:
 
 ```bash
 samtools sort -o sample.sorted.bam sample.bam
@@ -50,13 +47,12 @@ The examples below use `sample.sorted.bam`; substitute the path to an existing v
 
 ### Step 2: prepare reference regions (once per reference and settings)
 
-The commands below use a GenMap k-mer length of 100.
 
 ```bash
 python mapploid prepare --reference genome.fa --kmer 100 --threads 8 --out reference_assets
 ```
 
-This step runs GenMap to calculate mappability and create analysis regions. Runtime depends on reference size. `reference_assets/` becomes `--assets` in the next step and can be reused for samples sharing the reference. Keep the source FASTA available.
+This step runs GenMap to calculate mappability and create analysis regions. Runtime depends on reference size. `reference_assets/` becomes `--assets` in the next step and can be reused for samples sharing the reference.
 
 ### Step 3: analyze one sample
 
@@ -91,17 +87,5 @@ python mapploid call --bam-list bams.txt --assets reference_assets --out batch_r
 
 Samples must share the reference and have distinct BAM filenames. Relative paths resolve from the list file's directory.
 The summary table and overview are in `batch_results/`; individual results are in `batch_results/samples/SAMPLE/`.
-
-### Practice manually with the generated example
-
-After the one-command test, run these commands separately to see how `prepare --out` connects to `call --assets`. They reuse existing outputs:
-
-```bash
-python mapploid prepare --reference examples/quickstart/output/inputs/reference.fa --kmer 50 --threads 1 --out examples/quickstart/output/assets
-python mapploid call --bam examples/quickstart/output/inputs/synthetic_3x.bam --assets examples/quickstart/output/assets --out examples/quickstart/output/result --export-figures
-```
-
-
-The report includes a chromosome support matrix below the model distributions, exported together as `figures/evidence.pdf` and `figures/evidence.png`. See the report guide for exporting from an existing result.
 
 Further reading: [command-line reference](../../docs/CLI.md) · [report guide](../../docs/REPORT_GUIDE.md).

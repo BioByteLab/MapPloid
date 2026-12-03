@@ -91,20 +91,3 @@ python examples/quickstart/run.py --out /tmp/mapploid_demo_new
 | 130 | Interrupted during execution |
 
 Rerun the same command to resume or reuse verified results. Changed inputs, settings, output options or software version require a new output directory. Failed/interrupted samples retain checkpoints. For a missing BAM, supply the file and rerun the same batch command. Execution details are in `details/run.log`; structured reasons and warnings are in `details/run.json`. See the [report guide](REPORT_GUIDE.md) for their interpretation.
-
-## Input checks
-
-BAMs must be coordinate-sorted and indexed with a BAI or CSI. Reference sequence
-names and lengths must match. `--assets` is the directory produced by
-`prepare --out`, not a FASTA or BED file.
-
-Reference preparation defaults: `--kmer 100`, two GenMap mismatches,
-`--min-region-length 10000`, `--threads 8`. Optional `--exclude-bed` may be
-repeated to exclude specified regions.
-Strict score-1 regions are retained after gaps and exclusions; short regions
-are not joined across gaps. Use a new asset directory for changed preparation
-settings. The source FASTA must remain accessible.
-
-Both leading alleles must pass the frequency interval. Sample names may contain letters, digits, dots, underscores and hyphens.
-
-Successful compact runs remove stage directories only after final outputs are verified; completed UNCERTAIN runs also use compact cleanup. `--keep-details` retains stage data. Only one process may use an output directory at a time. Sample cleanup never removes reference assets.
