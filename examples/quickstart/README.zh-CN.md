@@ -10,7 +10,7 @@ conda activate mapploid
 
 需要 Python 3.10+、NumPy、SciPy、pysam、matplotlib、SAMtools 和 GenMap。首次安装可在本版本目录执行 `python -m pip install .`。
 
-## 1. 一键测试（无需下载）
+## 1. 测试
 
 ```bash
 python examples/quickstart/run.py
@@ -18,7 +18,6 @@ python examples/quickstart/run.py
 
 脚本依次生成小型数据、准备参考区域、判定倍性，并打印每一步对应的命令。
 预期看到 `Quickstart passed: CALLED 3x`。
-耗时因机器而异；重复运行可复用已完成的结果。
 
 运行样例后，在本地 `examples/quickstart/` 下打开以下文件：
 
@@ -27,19 +26,18 @@ python examples/quickstart/run.py
 - PDF (`output/result/figures/evidence.pdf`) / PNG (`output/result/figures/evidence.png`)：可导出的图，PNG 为 300 dpi。
 - 详细记录 (`output/result/details/run.json`)：参数、诊断原因和警告。
 
-重复运行同一命令会复用结果。需要重新体验完整计算时，指定新的目录：
+重复运行同一命令会复用结果。重新计算需指定新的目录：
 
 ```bash
 python examples/quickstart/run.py --out /tmp/mapploid_demo_new
 ```
 
-样例使用固定种子生成 36 kb 随机参考序列和与之匹配的 30x 合成 BAM，并实际调用 GenMap 计算 mappability。BAM 由脚本直接构造，不包含真实测序或比对过程。它用于验证软件流程，不能用于评价生物学准确率。判定使用默认过滤、25,000 位点门槛和 100 次 bootstrap；小参考可能出现 `TOO_FEW_BLOCKS` 等诊断警告。
 
-## 2. 学会标准流程：准备一次参考 → 分析样本 → 查看结果
+## 2. 标准流程：准备一次参考 → 分析样本 → 查看结果
 
 ### 第一步：准备输入
 
-需要与 BAM 比对时一致的 `genome.fa`，以及按坐标排序、带 BAI/CSI 索引的 BAM。参考序列名称和长度必须一致。若 BAM 尚未排序或索引：
+若 BAM 尚未排序或索引：
 
 ```bash
 samtools sort -o sample.sorted.bam sample.bam
@@ -50,13 +48,12 @@ samtools index sample.sorted.bam
 
 ### 第二步：准备参考区域（同一参考及参数仅做一次）
 
-以下命令使用的 GenMap k-mer 长度为 100。
 
 ```bash
 python mapploid prepare --reference genome.fa --kmer 100 --threads 8 --out reference_assets
 ```
 
-此步骤通过 GenMap 计算 mappability 并生成分析区域。耗时取决于参考基因组大小。`reference_assets/` 是下一步的 `--assets`，可供同一参考的多个样本复用；原始 FASTA 需保留。
+此步骤通过 GenMap 计算 mappability 并生成分析区域。耗时取决于参考基因组大小。`reference_assets/` 是下一步的 `--assets`，可供同一参考的多个样本复用。
 
 ### 第三步：分析一个样本
 
@@ -67,7 +64,7 @@ python mapploid call --bam sample.sorted.bam --assets reference_assets --out sam
 打开 `sample_result/report.html`，或读取 `sample_result/result.tsv`。
 `--export-figures` 额外生成 `figures/evidence.pdf` 和 `figures/evidence.png`。
 
-| 关键字段 | 怎么读 |
+| 关键字段 | 解释 |
 |---|---|
 | predicted_ploidy | 2x / 3x / 4x；不确定时为 UNCERTAIN，运行失败时为 NA |
 | status | CALLED = 得到判定；UNCERTAIN = 证据不足；FAILED = 运行失败 |
@@ -92,16 +89,5 @@ python mapploid call --bam-list bams.txt --assets reference_assets --out batch_r
 样本应使用同一参考，且 BAM 文件名不能重复。相对路径以列表文件所在目录为基准。
 总表和总览在 `batch_results/`，单样本结果在 `batch_results/samples/SAMPLE/`。
 
-### 用刚生成的小样例手动练习
-
-一键测试后，下面两条命令可以单独执行，帮助理解 `prepare --out` 与 `call --assets` 的关系（会复用已有结果）：
-
-```bash
-python mapploid prepare --reference examples/quickstart/output/inputs/reference.fa --kmer 50 --threads 1 --out examples/quickstart/output/assets
-python mapploid call --bam examples/quickstart/output/inputs/synthetic_3x.bam --assets examples/quickstart/output/assets --out examples/quickstart/output/result --export-figures
-```
-
-
-报告在模型分布图下方展示染色体支持矩阵，合并导出为 `figures/evidence.pdf` 和 `figures/evidence.png`。已有结果的独立导出方法见报告阅读指南。
 
 进一步阅读：[命令行参考](../../docs/CLI.zh-CN.md) · [报告阅读指南](../../docs/REPORT_GUIDE.zh-CN.md)。
