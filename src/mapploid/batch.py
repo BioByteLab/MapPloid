@@ -71,7 +71,7 @@ def _call_sample(task):
     return index, row, None
 
 
-def call_batch(bam_list, assets, output_dir, *, threads=1, **filters):
+def call_batch(bam_list, assets, output_dir, *, threads=4, **filters):
     """Continue after sample errors, with live compact tables and offline reports."""
     from .pipeline import run_request, verify_checksums, output_checksums
     from .reporting import OUTPUT_SCHEMA, clean_json, write_batch_report

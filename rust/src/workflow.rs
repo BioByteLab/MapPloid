@@ -485,7 +485,7 @@ fn batch(c: &Call, req: &Value, list: &Path) -> Result<()> {
     fields.push("result_file");
     let mut log = String::new();
     let next = std::sync::atomic::AtomicUsize::new(0);
-    let workers = c.threads.map_or(1, |n| n.get()).min(entries.len());
+    let workers = c.threads.map_or(4, |n| n.get()).min(entries.len());
     let mut ordered = BTreeMap::new();
     std::thread::scope(|scope| -> Result<()> {
         let (tx, rx) = std::sync::mpsc::channel();

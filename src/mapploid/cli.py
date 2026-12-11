@@ -44,7 +44,7 @@ def build_parser():
     inputs.add_argument('--bam-list',type=Path,metavar='FILE',help='text file with one BAM path per line; each BAM must be sorted and indexed')
     call.add_argument('--assets',type=Path,required=True,metavar='DIR',help='reference directory created by prepare --out, e.g. reference_assets; shared by samples using the same reference')
     call.add_argument('--out',type=Path,required=True,metavar='DIR',help='output directory: result.tsv for one sample, or a summary and sample subdirectories for a batch')
-    call.add_argument('-t','--threads',type=int,metavar='N',help='batch CPU budget: one BAM per worker, one compute thread per BAM (default: 1)')
+    call.add_argument('-t','--threads',type=int,metavar='N',help='batch CPU budget: one BAM per worker, one compute thread per BAM (default: 4)')
     call.add_argument('--sample',metavar='NAME',help='name for --bam only (default: BAM filename without .bam); batches use each BAM filename')
     call.add_argument('--keep-details', action='store_true', help='retain stage tables and intermediate site data after completion')
     call.add_argument('--export-figures', action='store_true', help='also export the report evidence figure as PDF and 300-dpi PNG')
@@ -87,7 +87,7 @@ def main(argv=None):
             filters.update(keep_details=args.keep_details, export_figures=args.export_figures)
             if args.bam_list is not None:
                 from .batch import call_batch
-                result = call_batch(args.bam_list,args.assets,args.out,threads=args.threads or 1,**filters)
+                result = call_batch(args.bam_list,args.assets,args.out,threads=args.threads or 4,**filters)
                 print(result.summary)
                 return 1 if result.failed else 0
             path = call(CallConfig(args.bam,args.assets,args.out,args.sample,**filters))

@@ -105,7 +105,7 @@ class BatchIntegrationTests(unittest.TestCase):
             if config.sample=='beta':raise KeyboardInterrupt()
             return real_call(config)
         with patch.object(batch,'call',side_effect=interrupted),redirect_stdout(StringIO()),redirect_stderr(StringIO()):
-            self.assertEqual(main(self.command()),130)
+            self.assertEqual(main(self.command()+['-t','1']),130)
         self.assertEqual(len(self.rows()),1)
         self.assertEqual(json.loads((self.output/'details/run.json').read_text())['state'],'INTERRUPTED')
         alpha=self.output/'samples/alpha/result.tsv';stamp=alpha.stat().st_mtime_ns

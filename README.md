@@ -62,7 +62,7 @@ mapploid call --bam sample.bam --assets reference_assets --out sample_result
 mapploid call --bam-list bams.txt --assets reference_assets --out batch_results --threads 4
 ```
 
-For BAM lists, `--threads N` (short form `-t N`) budgets N CPUs: at most N BAMs run concurrently, with one compute thread per sample. The default is 1. Summary rows follow the input order. You can change the budget when resuming the same batch.
+For BAM lists, `--threads N` (short form `-t N`) budgets N CPUs: at most N BAMs run concurrently, with one compute thread per sample. The default is 4. Summary rows follow the input order. You can change the budget when resuming the same batch.
 
 `bams.txt` contains one BAM path per line.
 Reuse reference assets for the same reference and preparation settings.

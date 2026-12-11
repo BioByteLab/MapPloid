@@ -62,7 +62,7 @@ struct Call {
     bam: Option<PathBuf>,
     #[arg(long, conflicts_with = "sample")]
     bam_list: Option<PathBuf>,
-    /// Batch CPU budget: one BAM per worker, one compute thread per BAM (default: 1)
+    /// Batch CPU budget: one BAM per worker, one compute thread per BAM (default: 4)
     #[arg(short = 't', long, conflicts_with = "bam", value_name = "N")]
     threads: Option<std::num::NonZeroUsize>,
     #[arg(long)]
