@@ -1,7 +1,10 @@
-"""Sequential BAM-list calls with independent sample outputs and live summary."""
+"""CPU-budgeted BAM-list calls with independent sample outputs and live summary."""
 from dataclasses import dataclass
 from pathlib import Path
 from datetime import datetime, timezone
+import multiprocessing
+from contextlib import nullcontext
+import traceback
 import csv
 import json
 import re
@@ -49,11 +52,31 @@ def read_bam_list(path):
     return entries
 
 
-def call_batch(bam_list, assets, output_dir, **filters):
+def _call_sample(task):
+    from .pipeline import compact_row
+    index, sample, bam, assets, root, filters = task
+    try:
+        result = call(CallConfig(bam, assets, root / "samples" / sample, sample, **filters))
+        with result.open() as handle:
+            sample_row = next(csv.DictReader(handle, delimiter="\t"))
+        if sample_row.get("sample") != sample or sample_row.get("status") not in ("CALLED", "UNCERTAIN"):
+            raise ValueError(f"Invalid sample result format: {result}")
+        row = {field: sample_row[field] for field in RESULT_FIELDS}
+        row["result_file"] = str(result.relative_to(root))
+    except (OSError, ValueError, RuntimeError) as exc:
+        row = compact_row(sample, error=exc)
+        result = root / "samples" / sample / "result.tsv"
+        row["result_file"] = str(result.relative_to(root)) if result.exists() else "NA"
+        return index, row, traceback.format_exc()
+    return index, row, None
+
+
+def call_batch(bam_list, assets, output_dir, *, threads=1, **filters):
     """Continue after sample errors, with live compact tables and offline reports."""
-    from .pipeline import run_request, compact_row, verify_checksums, output_checksums
+    from .pipeline import run_request, verify_checksums, output_checksums
     from .reporting import OUTPUT_SCHEMA, clean_json, write_batch_report
-    import traceback
+    if threads < 1:
+        raise ValueError("threads must be positive")
     template = CallConfig(Path("unused.bam"), Path(assets), Path(output_dir), **filters)
     template.validate()
     bam_list = Path(bam_list).resolve(strict=True)
@@ -92,30 +115,24 @@ def call_batch(bam_list, assets, output_dir, **filters):
 
         update("RUNNING")
         try:
-            for number, entry in enumerate(entries, 1):
-                sample, bam = entry["sample"], entry["bam"]
-                message = f"[{number}/{len(entries)}] Analyzing {sample}"
-                print(f"[MapPloid] {message}", file=sys.stderr)
-                with log_path.open("a") as log:
-                    log.write(message + "\n")
-                try:
-                    result = call(CallConfig(bam, assets, root / "samples" / sample, sample, **filters))
-                    with result.open() as handle:
-                        sample_row = next(csv.DictReader(handle, delimiter="\t"))
-                    if sample_row.get("sample") != sample or sample_row.get("status") not in ("CALLED", "UNCERTAIN"):
-                        raise ValueError(f"Invalid sample result format: {result}")
-                    row = {field: sample_row[field] for field in RESULT_FIELDS}
-                    row["result_file"] = str(result.relative_to(root))
-                except (OSError, ValueError, RuntimeError) as exc:
-                    failed += 1
-                    row = compact_row(sample, error=exc)
-                    result = root / "samples" / sample / "result.tsv"
-                    row["result_file"] = str(result.relative_to(root)) if result.exists() else "NA"
+            tasks = [(i, e["sample"], e["bam"], assets, root, filters) for i, e in enumerate(entries)]
+            workers = min(threads, len(tasks))
+            with (multiprocessing.Pool(workers) if workers > 1 else nullcontext()) as pool:
+                results = pool.imap_unordered(_call_sample, tasks) if pool else map(_call_sample, tasks)
+                completed = {}
+                for index, row, error in results:
+                    sample = entries[index]["sample"]
+                    if error:
+                        failed += 1
+                    completed[index] = row
+                    rows[:] = [completed[i] for i in sorted(completed)]
+                    message = f"[{len(rows)}/{len(tasks)}] {sample}: {row['status']}"
+                    print(f"[MapPloid] {message}", file=sys.stderr)
                     with log_path.open("a") as log:
-                        log.write(traceback.format_exc())
-                    print(f"[MapPloid] {sample} failed: {exc}", file=sys.stderr)
-                rows.append(row)
-                update("RUNNING")
+                        log.write(message + "\n")
+                        if error:
+                            log.write(error)
+                    update("RUNNING")
             state = "COMPLETE_WITH_ERRORS" if failed else "COMPLETE"
             record["completed_at"] = datetime.now(timezone.utc).isoformat()
             update(state)

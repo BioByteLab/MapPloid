@@ -59,8 +59,10 @@ BAM 必须按坐标排序并建立索引，参考序列名称及长度须匹配�
 ```bash
 mapploid prepare --reference genome.fa --kmer 100 --out reference_assets
 mapploid call --bam sample.bam --assets reference_assets --out sample_result
-mapploid call --bam-list bams.txt --assets reference_assets --out batch_results
+mapploid call --bam-list bams.txt --assets reference_assets --out batch_results --threads 4
 ```
+
+批量模式下，`--threads N`（简写 `-t N`）分配 N 个 CPU 核的计算预算，最多同时运行 N 个 BAM，每个样本使用一个计算线程。默认值为 1，批次汇总按输入列表排序。更改核数后可以继续使用原输出目录。
 
 `bams.txt` 每行一个 BAM 路径。参考及准备参数相同时可复用参考资源。
 重复相同命令可续跑或复用校验通过的结果。
@@ -85,3 +87,5 @@ mapploid call --bam-list bams.txt --assets reference_assets --out batch_results
 - [快速入门与标准流程](examples/quickstart/README.zh-CN.md)
 - [命令、输入要求及过滤参数](docs/CLI.zh-CN.md)
 - [结果、判定规则及诊断解释](docs/REPORT_GUIDE.zh-CN.md)
+
+上述批量并行参数需要本分支源码构建的版本。

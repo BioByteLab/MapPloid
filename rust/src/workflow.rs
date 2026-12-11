@@ -388,7 +388,55 @@ fn single(
         }
     }
 }
-fn batch(c: &Call, assets: &Value, req: &Value, list: &Path) -> Result<()> {
+// Run the normal single-sample entry point in an isolated process.
+fn batch_sample(c: &Call, sample: &str, bam: &Path) -> Result<Value> {
+    let root = c.out.join("samples").join(sample);
+    let mut cmd = std::process::Command::new(std::env::current_exe()?);
+    cmd.env("RAYON_NUM_THREADS", "1")
+        .arg("call")
+        .arg("--bam")
+        .arg(bam)
+        .arg("--sample")
+        .arg(sample)
+        .arg("--assets")
+        .arg(&c.assets)
+        .arg("--out")
+        .arg(&root)
+        .arg("--allele-min")
+        .arg(c.allele_min.to_string())
+        .arg("--allele-max")
+        .arg(c.allele_max.to_string())
+        .arg("--min-depth")
+        .arg(c.min_depth.to_string())
+        .arg("--min-mapq")
+        .arg(c.min_mapq.to_string())
+        .arg("--min-baseq")
+        .arg(c.min_baseq.to_string())
+        .arg("--min-allele-reads")
+        .arg(c.min_allele_reads.to_string())
+        .arg("--pair-purity")
+        .arg(c.pair_purity.to_string());
+    if let Some(n) = c.max_depth {
+        cmd.arg("--max-depth").arg(n.to_string());
+    }
+    if c.keep_details {
+        cmd.arg("--keep-details");
+    }
+    if c.export_figures {
+        cmd.arg("--export-figures");
+    }
+    let output = cmd.output()?;
+    ensure!(
+        output.status.success(),
+        "worker {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    let record = read_json(&root.join("details/run.json"))?;
+    Ok(record["result"].clone())
+}
+
+fn batch(c: &Call, req: &Value, list: &Path) -> Result<()> {
     let list = fs::canonicalize(list)?;
     let mut entries = vec![];
     let mut seen = HashSet::new();
@@ -436,45 +484,63 @@ fn batch(c: &Call, assets: &Value, req: &Value, list: &Path) -> Result<()> {
     let mut fields = FIELDS.to_vec();
     fields.push("result_file");
     let mut log = String::new();
-    for (index, (sample, bam)) in entries.iter().enumerate() {
-        let root = c.out.join("samples").join(sample);
-        let mut row = match single(c, assets, req, sample, bam, &root) {
-            Ok(row) => row,
-            Err(e) => {
-                failed += 1;
-                failure(sample, &format!("{e:#}"))
-            }
-        };
-        row["result_file"] = json!(format!("samples/{sample}/result.tsv"));
-        writeln!(log, "{sample}\t{}", report::value(&row["status"]))?;
-        rows.push(row);
-        tsv(&c.out.join("result.tsv"), &rows, &fields)?;
-        let state = if index + 1 < entries.len() {
-            "RUNNING"
-        } else if failed == 0 {
-            "COMPLETE"
-        } else {
-            "COMPLETE_WITH_ERRORS"
-        };
-        json_file(
-            &c.out.join("details/run.json"),
-            &json!({"state":state,"total":entries.len(),"completed":rows.len(),"failed":failed,"results":rows}),
-        )?;
-        let mut html = report::table(&rows, &FIELDS);
-        html.push_str("<ul>");
-        for r in &rows {
-            let name = r["sample"].as_str().unwrap();
-            write!(
-                html,
-                "<li><a href='samples/{name}/report.html'>{name}</a></li>"
-            )?
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let workers = c.threads.map_or(1, |n| n.get()).min(entries.len());
+    let mut ordered = BTreeMap::new();
+    std::thread::scope(|scope| -> Result<()> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for _ in 0..workers {
+            let (tx, entries, next) = (tx.clone(), &entries, &next);
+            scope.spawn(move || loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some((sample, bam)) = entries.get(i) else {
+                    break;
+                };
+                if tx.send((i, batch_sample(c, sample, bam))).is_err() {
+                    break;
+                }
+            });
         }
-        html.push_str("</ul>");
-        atomic(
-            &c.out.join("report.html"),
-            report::page("MapPloid batch results", &html).as_bytes(),
-        )?;
-    }
+        drop(tx);
+        for (index, result) in rx {
+            let sample = &entries[index].0;
+            let mut row = result.unwrap_or_else(|err| {
+                failed += 1;
+                failure(sample, &format!("{err:#}"))
+            });
+            row["result_file"] = json!(format!("samples/{sample}/result.tsv"));
+            writeln!(log, "{sample}\t{}", report::value(&row["status"]))?;
+            ordered.insert(index, row);
+            rows = ordered.values().cloned().collect();
+            tsv(&c.out.join("result.tsv"), &rows, &fields)?;
+            let state = if rows.len() < entries.len() {
+                "RUNNING"
+            } else if failed == 0 {
+                "COMPLETE"
+            } else {
+                "COMPLETE_WITH_ERRORS"
+            };
+            json_file(
+                &c.out.join("details/run.json"),
+                &json!({"state":state,"total":entries.len(),"completed":rows.len(),"failed":failed,"results":rows}),
+            )?;
+            let mut html = report::table(&rows, &FIELDS);
+            html.push_str("<ul>");
+            for r in &rows {
+                let name = r["sample"].as_str().unwrap();
+                write!(
+                    html,
+                    "<li><a href='samples/{name}/report.html'>{name}</a></li>"
+                )?
+            }
+            html.push_str("</ul>");
+            atomic(
+                &c.out.join("report.html"),
+                report::page("MapPloid batch results", &html).as_bytes(),
+            )?;
+        }
+        Ok(())
+    })?;
     atomic(&c.out.join("details/run.log"), log.as_bytes())?;
     if failed > 0 {
         bail!(
@@ -513,7 +579,7 @@ pub fn run(c: &Call) -> Result<()> {
             .ok_or_else(|| anyhow!("invalid BAM name"))?;
         single(c, &assets, &req, s, bam, &c.out)?;
     } else {
-        batch(c, &assets, &req, c.bam_list.as_deref().unwrap())?
+        batch(c, &req, c.bam_list.as_deref().unwrap())?
     }
     println!("{}", c.out.join("result.tsv").display());
     Ok(())

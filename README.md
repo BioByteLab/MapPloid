@@ -59,8 +59,10 @@ Use coordinate-sorted, indexed BAMs with matching reference sequence names and l
 ```bash
 mapploid prepare --reference genome.fa --kmer 100 --out reference_assets
 mapploid call --bam sample.bam --assets reference_assets --out sample_result
-mapploid call --bam-list bams.txt --assets reference_assets --out batch_results
+mapploid call --bam-list bams.txt --assets reference_assets --out batch_results --threads 4
 ```
+
+For BAM lists, `--threads N` (short form `-t N`) budgets N CPUs: at most N BAMs run concurrently, with one compute thread per sample. The default is 1. Summary rows follow the input order. You can change the budget when resuming the same batch.
 
 `bams.txt` contains one BAM path per line.
 Reuse reference assets for the same reference and preparation settings.
@@ -87,3 +89,5 @@ Reports combine observed/model-fitted distributions with a chromosome support ma
 - [Quickstart and standard workflow](examples/quickstart/README.md)
 - [Commands, input requirements and filters](docs/CLI.md)
 - [Results, decision rules and diagnostics](docs/REPORT_GUIDE.md)
+
+The parallel batch option requires a build from the updated source.
