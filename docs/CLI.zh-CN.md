@@ -42,8 +42,10 @@ python mapploid prepare --reference genome.fa --kmer 100 --out reference_assets
 
 ```bash
 python mapploid call --bam sample.bam --assets reference_assets --out sample_result
-python mapploid call --bam-list bams.txt --assets reference_assets --out batch_results
+python mapploid call --bam-list bams.txt --assets reference_assets --out batch_results --threads 4
 ```
+
+批量模式下，`--threads N`（简写 `-t N`）分配 N 个 CPU 核的计算预算，最多同时运行 N 个 BAM，每个样本使用一个计算线程。默认值为 4，批次汇总按输入列表排序。更改核数后可以继续使用原输出目录。
 
 | 选项 | 必填 / 默认值 | 含义 |
 |---|---|---|

@@ -40,7 +40,7 @@ class BamListTests(unittest.TestCase):
 
     def test_cli_rejects_two_input_types_and_sample_name_for_batch(self):
         base=['call','--assets','assets','--out','out']
-        for flags in [[],['--bam','a.bam','--bam-list','bams.txt'],['--bam-list','bams.txt','--sample','a']]:
+        for flags in [[],['--bam','a.bam','--bam-list','bams.txt'],['--bam-list','bams.txt','--sample','a'],['--bam','a.bam','-t','2'],['--bam-list','bams.txt','-t','0']]:
             with self.subTest(flags=flags),redirect_stderr(StringIO()),self.assertRaises(SystemExit) as caught:
                 main(base+flags)
             self.assertEqual(caught.exception.code,2)
@@ -82,7 +82,7 @@ class BatchIntegrationTests(unittest.TestCase):
     def test_batch_cli_continues_after_failure_and_retries_without_recomputing_success(self):
         self.bam('alpha');self.bam('beta')
         self.listing.write_text('alpha.bam\nmissing.bam\nbeta.bam\n')
-        with redirect_stdout(StringIO()),redirect_stderr(StringIO()):self.assertEqual(main(self.command()),1)
+        with redirect_stdout(StringIO()),redirect_stderr(StringIO()):self.assertEqual(main(self.command()+['--threads','2']),1)
         rows=self.rows();self.assertEqual([x['sample'] for x in rows],['alpha','missing','beta'])
         self.assertEqual([x['status'] for x in rows],['UNCERTAIN','FAILED','UNCERTAIN'])
         self.assertEqual(json.loads((self.output/'samples/alpha/details/run.json').read_text())['result']['reason'],'NO_COVERAGE')
@@ -105,7 +105,7 @@ class BatchIntegrationTests(unittest.TestCase):
             if config.sample=='beta':raise KeyboardInterrupt()
             return real_call(config)
         with patch.object(batch,'call',side_effect=interrupted),redirect_stdout(StringIO()),redirect_stderr(StringIO()):
-            self.assertEqual(main(self.command()),130)
+            self.assertEqual(main(self.command()+['-t','1']),130)
         self.assertEqual(len(self.rows()),1)
         self.assertEqual(json.loads((self.output/'details/run.json').read_text())['state'],'INTERRUPTED')
         alpha=self.output/'samples/alpha/result.tsv';stamp=alpha.stat().st_mtime_ns
