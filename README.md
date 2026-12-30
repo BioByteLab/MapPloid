@@ -12,11 +12,11 @@ Infer sample ploidy from allele frequencies in high-mappability reference region
 
 ### Linux x86_64 portable executable (Rust)
 
-The archive includes the executable and a small indexed example BAM. [Linux x86_64 archive](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz)
+The archive includes the executable and a small indexed example BAM. [Linux x86_64 archive](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1-output5/mapploid-0.10.5-rust.1-output5-linux-x86_64.tar.gz)
 
 ```bash
-tar -xzf mapploid-0.10.5-rust.1-linux-x86_64.tar.gz
-cd mapploid-0.10.5-rust.1-linux-x86_64
+tar -xzf mapploid-0.10.5-rust.1-output5-linux-x86_64.tar.gz
+cd mapploid-0.10.5-rust.1-output5-linux-x86_64
 ./mapploid prepare --reference example/reference.fa --out demo_assets
 ./mapploid call --assets demo_assets --bam example/synthetic_3x.bam --out demo_result
 cat demo_result/result.tsv
@@ -68,7 +68,7 @@ For BAM lists, `--threads N` (short form `-t N`) budgets N CPUs: at most N BAMs 
 Reuse reference assets for the same reference and preparation settings.
 Repeat the same command to resume or reuse verified results.
 
-## Python source results (output schema 5)
+## Results (output schema 5)
 
 | File | Use |
 |---|---|
@@ -94,4 +94,4 @@ Output schema is 5: keep older results and use a new output directory. Existing 
 - [Commands, input requirements and filters](docs/CLI.md)
 - [Results, decision rules and diagnostics](docs/REPORT_GUIDE.md)
 
-The parallel batch option requires a build from the updated source.
+The portable package and current Python source both use output schema 5.

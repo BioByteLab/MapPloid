@@ -9,15 +9,17 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from cache_paths import directory
 
 import numpy as np
 import pysam
 
 SRC = Path(__file__).resolve().parents[2]
-EXAMPLE = SRC / "rust/example"
+EXAMPLE = Path(__file__).resolve().parents[1] / "example"
 parser = argparse.ArgumentParser()
 parser.add_argument("binary", type=Path)
 parser.add_argument("--work", type=Path)
+parser.add_argument("--python-source", type=Path, default=SRC)
 args = parser.parse_args()
 binary = args.binary.resolve()
 tmp = tempfile.TemporaryDirectory() if args.work is None else None
@@ -25,9 +27,9 @@ root = Path(tmp.name if tmp else args.work).resolve()
 root.mkdir(parents=True, exist_ok=True)
 if any(root.iterdir()):
     raise SystemExit(f"Use an empty test directory: {root}")
-env = dict(os.environ, PYTHONPATH=str(SRC / "src"),
+env = dict(os.environ, PYTHONPATH=str(args.python_source.resolve() / "src"),
            PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"],
-           MPLCONFIGDIR=str(root / "mpl"), XDG_CACHE_HOME=str(root / "cache"),
+           MPLCONFIGDIR=str(root / "mpl"), XDG_CACHE_HOME=str(root / "cache"), MAPPLOID_CACHE_DIR=str(root/"cache/mapploid"),
            OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", RAYON_NUM_THREADS="4")
 
 def run(command, *flags, status=0):
@@ -46,12 +48,12 @@ def paired(command, key, *flags):
 def compare_call(key, bam, *filters):
     a, b = paired("call", key, "--bam", bam, "--assets", root / "python-assets",
                   "--keep-details", *filters)
-    records = [json.loads((p / "details/run.json").read_text()) for p in (a, b)]
+    records = [json.loads((directory(p) / "run.json").read_text()) for p in (a, b)]
     s, t = (r["stages"][-1] for r in records)
     assert s["counts"]["filtering"] == t["counts"]["filtering"], (key,s["counts"]["filtering"],t["counts"]["filtering"])
     for metric in ["pileup_sites","candidate_sites","acgt_observations"]:
         assert s["counts"]["extraction"][metric] == t["counts"]["extraction"][metric], (key,metric)
-    counts = [next((p / "details/stage_1/counts").glob("*.biallelic_sites.tsv.gz")) for p in (a, b)]
+    counts = [next((directory(p) / "stage_1/counts").glob("*.biallelic_sites.tsv.gz")) for p in (a, b)]
     assert gzip.decompress(counts[0].read_bytes()) == gzip.decompress(counts[1].read_bytes()), key
     for name in ("predicted_ploidy","selected_sites","uncertainty_reasons","warnings"):
         assert s["evidence"][name] == t["evidence"][name], (key,name,s["evidence"],t["evidence"])

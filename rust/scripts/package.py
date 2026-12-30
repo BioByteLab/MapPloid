@@ -14,7 +14,7 @@ env = dict(os.environ, CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-C targe
 subprocess.run(["cargo","build","--locked","--release","--target",target],cwd=project,env=env,check=True)
 metadata = json.loads(subprocess.check_output(["cargo","metadata","--locked","--format-version","1","--filter-platform",target],cwd=project,env=env))
 version = next(x["version"] for x in metadata["packages"] if x["name"]=="mapploid")
-name = f"mapploid-{version}-linux-x86_64"
+name = f"mapploid-{version}-output5-linux-x86_64"
 out = project / "dist"
 out.mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=out) as temp:
@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
     subprocess.run(["strip",str(binary)],check=True)
     deps=subprocess.check_output(["readelf","-d",binary],text=True)
     assert "(NEEDED)" not in deps, "release binary has shared library dependencies"
-    for f in ("README.md","LICENSE"):
+    for f in ("README.md","README.zh-CN.md","LICENSE"):
         shutil.copy2(project/f,root/f)
     example=root/"example"
     example.mkdir()
@@ -35,6 +35,7 @@ with tempfile.TemporaryDirectory(dir=out) as temp:
     (example/"bams.txt").write_text("synthetic_3x.bam\n")
     notices=root/"licenses"
     notices.mkdir()
+    shutil.copyfile(project/"assets/fonts/LICENSE.txt",notices/"LiberationSans-LICENSE.txt")
     credits=[]
     for pkg in metadata["packages"]:
         credits.append(f"{pkg['name']} {pkg['version']}   {pkg['license'] or ''}")

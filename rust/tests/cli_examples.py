@@ -19,7 +19,7 @@ with tempfile.TemporaryDirectory() as tmp:
         shutil.copyfile(inputs / old, root / new)
     (root / "exclude.bed").write_text("chr1\t0\t100\n")
     (root / "bams.txt").write_text("sample.bam\n")
-    env = dict(os.environ, PATH="/nonexistent", RAYON_NUM_THREADS="4")
+    env = dict(os.environ, PATH="/nonexistent", RAYON_NUM_THREADS="4", MAPPLOID_CACHE_DIR=str(root/"cache"))
     for command in ([], ["prepare"], ["call"]):
         help_text = subprocess.check_output([binary, *command, "--help"], text=True, env=env)
         examples = [line.strip() for line in help_text.splitlines() if line.strip().startswith("./mapploid ")]
@@ -30,6 +30,9 @@ with tempfile.TemporaryDirectory() as tmp:
         with (root / name / "result.tsv").open() as f:
             row = next(csv.DictReader(f, delimiter="\t"))
         assert (row["predicted_ploidy"], row["status"]) == ("3x", "CALLED")
+    expected={"run.log","report.html","result.tsv","regions.bed","chromosome_support.tsv","evidence.pdf","evidence.png"}
+    assert {p.name for p in (root/"sample_result").iterdir()} == expected
+    assert {p.name for p in (root/"batch_result").iterdir()} == {"result.tsv","report.html","run.log","samples"}
     for assets in ("reference_assets", "filtered_assets"):
         assert json.loads((root / assets / "assets.json").read_text())["kmer_length"] == 100
     # Different BAMs can finish out of order. Summaries retain the input order

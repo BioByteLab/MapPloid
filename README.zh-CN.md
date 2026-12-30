@@ -12,11 +12,11 @@
 
 ### Linux x86_64 解压即用版（Rust）
 
-压缩包包含可执行文件和自带索引的示例 BAM。[Linux x86_64 压缩包](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1/mapploid-0.10.5-rust.1-linux-x86_64.tar.gz)
+压缩包包含可执行文件和自带索引的示例 BAM。[Linux x86_64 压缩包](https://github.com/BioByteLab/MapPloid/releases/download/v0.10.5-rust.1-output5/mapploid-0.10.5-rust.1-output5-linux-x86_64.tar.gz)
 
 ```bash
-tar -xzf mapploid-0.10.5-rust.1-linux-x86_64.tar.gz
-cd mapploid-0.10.5-rust.1-linux-x86_64
+tar -xzf mapploid-0.10.5-rust.1-output5-linux-x86_64.tar.gz
+cd mapploid-0.10.5-rust.1-output5-linux-x86_64
 ./mapploid prepare --reference example/reference.fa --out demo_assets
 ./mapploid call --assets demo_assets --bam example/synthetic_3x.bam --out demo_result
 cat demo_result/result.tsv
@@ -66,7 +66,7 @@ mapploid call --bam-list bams.txt --assets reference_assets --out batch_results 
 
 `bams.txt` 每行一个 BAM 路径。参考及准备参数相同时可复用参考资源。
 重复相同命令可续跑或复用校验通过的结果。
-## Python 源码版结果（输出 schema 5）
+## 结果（输出 schema 5）
 
 | 文件 | 用途 |
 |---|---|
@@ -92,4 +92,4 @@ mapploid call --bam-list bams.txt --assets reference_assets --out batch_results 
 - [命令、输入要求及过滤参数](docs/CLI.zh-CN.md)
 - [结果、判定规则及诊断解释](docs/REPORT_GUIDE.zh-CN.md)
 
-上述批量并行参数需要本分支源码构建的版本。
+新版解压即用包和当前 Python 源码均使用输出 schema 5。

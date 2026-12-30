@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import json
 from pathlib import Path
+from cache_paths import directory
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("rust_result",type=Path)
@@ -17,12 +18,12 @@ def digest(path):
     return h.hexdigest()
 
 roots=[args.rust_result,args.python_result]
-records=[json.loads((p/"details/run.json").read_text()) for p in roots]
+records=[json.loads((directory(p)/"run.json").read_text()) for p in roots]
 a,b=records
 assert a["state"]==b["state"]=="COMPLETE"
 assert len(a["stages"])==len(b["stages"])
 for number,(x,y) in enumerate(zip(a["stages"],b["stages"]),1):
-    counts=[next((p/f"details/stage_{number}/counts").glob("*.biallelic_sites.tsv.gz")) for p in roots]
+    counts=[next((directory(p)/f"stage_{number}/counts").glob("*.biallelic_sites.tsv.gz")) for p in roots]
     assert digest(counts[0])==digest(counts[1])
     assert x["counts"]["filtering"]==y["counts"]["filtering"]
     assert x["counts"]["thresholds"]==y["counts"]["thresholds"]

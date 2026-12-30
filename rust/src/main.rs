@@ -1,4 +1,6 @@
+mod cache;
 mod counts;
+mod figure;
 mod model;
 mod prepare;
 mod report;
@@ -71,8 +73,10 @@ struct Call {
     assets: PathBuf,
     #[arg(long)]
     out: PathBuf,
+    /// Retain intermediate tables in the external run cache after completion
     #[arg(long)]
     keep_details: bool,
+    /// Compatibility option: model PDF and 600-dpi PNG are exported by default
     #[arg(long)]
     export_figures: bool,
     #[arg(long, default_value_t = 0.15)]

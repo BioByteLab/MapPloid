@@ -1,5 +1,5 @@
 use crate::{
-    atomic, checksum, counts, identity, json_file, lock_request, member, model, read_json, report,
+    atomic, cache, checksum, counts, identity, json_file, member, model, read_json, report,
     validate_assets, verify, Call,
 };
 use anyhow::{anyhow, bail, ensure, Context, Result};
@@ -18,7 +18,7 @@ const FIELDS: [&str; 6] = [
     "delta_bic",
     "analyzed_region_mb",
 ];
-fn tsv(path: &Path, rows: &[Value], fields: &[&str]) -> Result<()> {
+pub(crate) fn tsv(path: &Path, rows: &[Value], fields: &[&str]) -> Result<()> {
     let mut out = fields.join("\t");
     out.push('\n');
     for r in rows {
@@ -37,7 +37,7 @@ fn signature(c: &Call) -> Result<Value> {
     Ok(
         json!({"engine":"mapploid-rust-1","assets":identity(&c.assets.join("assets.json"))?,"assets_sha256":checksum(&c.assets.join("assets.json"))?,
  "filters":{"allele_min":c.allele_min,"allele_max":c.allele_max,"min_depth":c.min_depth,"max_depth":c.max_depth,"min_mapq":c.min_mapq,"min_baseq":c.min_baseq,"pair_purity":c.pair_purity,"min_allele_reads":c.min_allele_reads},
- "keep_details":c.keep_details,"export_figures":c.export_figures}),
+ "keep_details":c.keep_details,"output_schema":cache::OUTPUT_SCHEMA}),
     )
 }
 fn hashes(root: &Path, files: &[String]) -> Result<Value> {
@@ -239,7 +239,7 @@ fn details(dir: &Path, sample: &str, m: &Value) -> Result<()> {
 fn cleanup(root: &Path, count: usize, keep: bool) -> Result<()> {
     if !keep {
         for i in 1..=count {
-            let d = root.join(format!("details/stage_{i}"));
+            let d = root.join(format!("stage_{i}"));
             if d.exists() {
                 fs::remove_dir_all(d)?
             }
@@ -247,6 +247,36 @@ fn cleanup(root: &Path, count: usize, keep: bool) -> Result<()> {
     }
     Ok(())
 }
+fn append_log(root: &Path, message: &str) -> Result<()> {
+    use std::io::Write;
+    fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(root.join("run.log"))?
+        .write_all(message.as_bytes())?;
+    Ok(())
+}
+fn log_record(root: &Path, record: &Value) -> Result<()> {
+    let mut summary = record.clone();
+    if let Some(stages) = summary["stages"].as_array_mut() {
+        for stage in stages {
+            if let Some(model) = stage["model"].as_object_mut() {
+                for key in ["frequency_profile", "chromosomes", "bootstrap", "blocks"] {
+                    model.remove(key);
+                }
+            }
+            stage.as_object_mut().unwrap().remove("chromosomes");
+        }
+    }
+    append_log(
+        root,
+        &format!(
+            "Run settings and diagnostics:\n{}\n",
+            serde_json::to_string_pretty(&summary)?
+        ),
+    )
+}
+
 fn single(
     c: &Call,
     assets: &Value,
@@ -257,9 +287,10 @@ fn single(
 ) -> Result<Value> {
     valid_sample(sample)?;
     let req = json!({"workflow":"call","sample":sample,"bam":std::path::absolute(bam)?,"settings":base_req});
-    let _lock = lock_request(root, &req)?;
-    let input_path = root.join("details/input.json");
-    let marker = root.join(".mapploid.complete.json");
+    let (_lock, work) = cache::open(root, &req)?;
+    let input_path = work.join("input.json");
+    let marker = work.join("complete.json");
+    cache::verify_complete(root, &work)?;
     if input_path.exists() {
         ensure!(
             bam_identity(bam)? == read_json(&input_path)?,
@@ -268,14 +299,21 @@ fn single(
     }
     let stages = assets["stages"].as_array().unwrap();
     if marker.exists() {
-        verify(root, &read_json(&marker)?["sha256"])?;
-        cleanup(root, stages.len(), c.keep_details)?;
-        return Ok(read_json(&root.join("details/run.json"))?["result"].clone());
+        cleanup(&work, stages.len(), c.keep_details)?;
+        return Ok(read_json(&work.join("run.json"))?["result"].clone());
     }
     let mut history = vec![];
-    let mut record = json!({"version":"0.10.5","implementation":"rust","htslib":unsafe{std::ffi::CStr::from_ptr(rust_htslib::htslib::hts_version())}.to_str()?,"request":req,"state":"RUNNING","stages":[]});
-    let run = root.join("details/run.json");
+    let mut record = json!({"version":"0.10.5","implementation":"rust","output_schema":cache::OUTPUT_SCHEMA,"htslib":unsafe{std::ffi::CStr::from_ptr(rust_htslib::htslib::hts_version())}.to_str()?,"request":req,"state":"RUNNING","stages":[]});
+    let run = work.join("run.json");
     json_file(&run, &record)?;
+    append_log(
+        root,
+        &format!(
+            "MapPloid {}: starting/resuming {sample}\nRun cache: {}\nRequested settings: {req}\n",
+            env!("CARGO_PKG_VERSION"),
+            work.display()
+        ),
+    )?;
     let result = (|| -> Result<Value> {
         ensure!(bam.is_file(), "BAM does not exist: {}", bam.display());
         json_file(&input_path, &bam_identity(bam)?)?;
@@ -283,12 +321,12 @@ fn single(
         let mut extra_files = vec![];
         for (i, stage) in stages.iter().enumerate() {
             let bed = member(&c.assets, stage["bed"].as_str().unwrap())?;
-            let dir = root.join(format!("details/stage_{}", i + 1));
+            let dir = work.join(format!("stage_{}", i + 1));
             fs::create_dir_all(&dir)?;
             let cp = dir.join("complete.json");
             let summary = if cp.exists() {
                 let v = read_json(&cp)?;
-                verify(root, &v["sha256"])?;
+                verify(&work, &v["sha256"])?;
                 v["summary"].clone()
             } else {
                 let (names, sites, counts) =
@@ -311,10 +349,10 @@ fn single(
                 };
                 let summary = json!({"stage":i+1,"region_bases":stage["bases"],"counts":counts,"model":m,"evidence":evidence,"chromosomes":m["chromosomes"]});
                 let mut files = vec![];
-                list_files(root, &dir, &mut files)?;
+                list_files(&work, &dir, &mut files)?;
                 json_file(
                     &cp,
-                    &json!({"summary":summary,"sha256":hashes(root,&files)?}),
+                    &json!({"summary":summary,"sha256":hashes(&work,&files)?}),
                 )?;
                 summary
             };
@@ -322,8 +360,8 @@ fn single(
             history.push(summary);
             last_bed = Some(bed);
             if c.keep_details {
-                list_files(root, &dir, &mut extra_files)?;
-                extra_files.push(cp.strip_prefix(root)?.to_str().unwrap().into())
+                list_files(&work, &dir, &mut extra_files)?;
+                extra_files.push(cp.strip_prefix(&work)?.to_str().unwrap().into())
             }
             record["stages"] = json!(history);
             json_file(&run, &record)?;
@@ -344,28 +382,29 @@ fn single(
         record["state"] = json!("COMPLETE");
         record["result"] = row.clone();
         json_file(&run, &record)?;
-        let mut files = report::sample(root, &row, last, c.export_figures)?;
-        atomic(
-            &root.join("details/run.log"),
-            format!("{sample}\t{}\t{}\n", predicted, row["status"]).as_bytes(),
-        )?;
+        report::chromosome_table(root, &row, last)?;
+        let mut files = report::sample(root, &row, last)?;
+        log_record(root, &record)?;
         files.extend(
             [
                 "result.tsv",
                 "regions.bed",
-                "details/run.json",
-                "details/run.log",
-                "details/input.json",
+                "run.log",
+                "chromosome_support.tsv",
             ]
             .map(str::to_string),
         );
-        files.extend(extra_files);
-        json_file(&marker, &json!({"sha256":hashes(root,&files)?}))?;
+        extra_files.extend(["request.json", "input.json", "run.json"].map(str::to_string));
+        json_file(
+            &marker,
+            &json!({"output_schema":cache::OUTPUT_SCHEMA,
+            "sha256":hashes(root,&files)?,"cache_sha256":hashes(&work,&extra_files)?}),
+        )?;
         Ok(row)
     })();
     match result {
         Ok(row) => {
-            cleanup(root, stages.len(), c.keep_details)?;
+            cleanup(&work, stages.len(), c.keep_details)?;
             Ok(row)
         }
         Err(err) => {
@@ -379,11 +418,9 @@ fn single(
                 std::slice::from_ref(&row),
                 &FIELDS,
             )?;
-            report::sample(root, &row, &Value::Null, false)?;
-            atomic(
-                &root.join("details/run.log"),
-                format!("{err:#}\n").as_bytes(),
-            )?;
+            report::chromosome_table(root, &row, &Value::Null)?;
+            report::sample(root, &row, &Value::Null)?;
+            log_record(root, &record)?;
             Err(err)
         }
     }
@@ -432,7 +469,7 @@ fn batch_sample(c: &Call, sample: &str, bam: &Path) -> Result<Value> {
         output.status,
         String::from_utf8_lossy(&output.stderr).trim()
     );
-    let record = read_json(&root.join("details/run.json"))?;
+    let record = read_json(&cache::directory(&root)?.join("run.json"))?;
     Ok(record["result"].clone())
 }
 
@@ -470,20 +507,24 @@ fn batch(c: &Call, req: &Value, list: &Path) -> Result<()> {
         entries.push((sample, p))
     }
     ensure!(!entries.is_empty(), "empty BAM list");
-    let _lock = lock_request(
+    let (_lock, work) = cache::open(
         &c.out,
         &json!({"workflow":"batch","list":identity(&list)?,"list_sha256":checksum(&list)?,"settings":req}),
     )?;
-    let marker = c.out.join(".mapploid.complete.json");
+    let marker = work.join("complete.json");
+    cache::verify_complete(&c.out, &work)?;
     if marker.exists() {
-        verify(&c.out, &read_json(&marker)?["sha256"])?;
         fs::remove_file(&marker)?;
     }
     let mut failed = 0;
     let mut rows = vec![];
     let mut fields = FIELDS.to_vec();
     fields.push("result_file");
-    let mut log = String::new();
+    let mut log = format!(
+        "MapPloid {}: starting/resuming batch\nRun cache: {}\nRequested settings: {req}\n",
+        env!("CARGO_PKG_VERSION"),
+        work.display()
+    );
     let next = std::sync::atomic::AtomicUsize::new(0);
     let workers = c.threads.map_or(4, |n| n.get()).min(entries.len());
     let mut ordered = BTreeMap::new();
@@ -509,7 +550,13 @@ fn batch(c: &Call, req: &Value, list: &Path) -> Result<()> {
                 failure(sample, &format!("{err:#}"))
             });
             row["result_file"] = json!(format!("samples/{sample}/result.tsv"));
-            writeln!(log, "{sample}\t{}", report::value(&row["status"]))?;
+            writeln!(
+                log,
+                "{sample}\t{}\t{}",
+                report::value(&row["status"]),
+                report::value(&row["reason"])
+            )?;
+            atomic(&c.out.join("run.log"), log.as_bytes())?;
             ordered.insert(index, row);
             rows = ordered.values().cloned().collect();
             tsv(&c.out.join("result.tsv"), &rows, &fields)?;
@@ -521,8 +568,8 @@ fn batch(c: &Call, req: &Value, list: &Path) -> Result<()> {
                 "COMPLETE_WITH_ERRORS"
             };
             json_file(
-                &c.out.join("details/run.json"),
-                &json!({"state":state,"total":entries.len(),"completed":rows.len(),"failed":failed,"results":rows}),
+                &work.join("run.json"),
+                &json!({"output_schema":cache::OUTPUT_SCHEMA,"state":state,"total":entries.len(),"completed":rows.len(),"failed":failed,"results":rows}),
             )?;
             let mut html = report::table(&rows, &FIELDS);
             html.push_str("<ul>");
@@ -533,7 +580,9 @@ fn batch(c: &Call, req: &Value, list: &Path) -> Result<()> {
                     "<li><a href='samples/{name}/report.html'>{name}</a></li>"
                 )?
             }
-            html.push_str("</ul>");
+            html.push_str(
+                "</ul><p><a href='result.tsv'>Result TSV</a> · <a href='run.log'>Run log</a></p>",
+            );
             atomic(
                 &c.out.join("report.html"),
                 report::page("MapPloid batch results", &html).as_bytes(),
@@ -541,21 +590,20 @@ fn batch(c: &Call, req: &Value, list: &Path) -> Result<()> {
         }
         Ok(())
     })?;
-    atomic(&c.out.join("details/run.log"), log.as_bytes())?;
+    atomic(&c.out.join("run.log"), log.as_bytes())?;
     if failed > 0 {
         bail!(
             "{failed} sample(s) failed; see {}",
             c.out.join("result.tsv").display()
         )
     }
-    let files = [
-        "result.tsv",
-        "report.html",
-        "details/run.json",
-        "details/run.log",
-    ]
-    .map(str::to_string);
-    json_file(&marker, &json!({"sha256":hashes(&c.out,&files)?}))?;
+    let files = ["result.tsv", "report.html", "run.log"].map(str::to_string);
+    let state_files = ["request.json", "run.json"].map(str::to_string);
+    json_file(
+        &marker,
+        &json!({"output_schema":cache::OUTPUT_SCHEMA,
+        "sha256":hashes(&c.out,&files)?,"cache_sha256":hashes(&work,&state_files)?}),
+    )?;
     Ok(())
 }
 pub fn run(c: &Call) -> Result<()> {
