@@ -50,7 +50,7 @@ python examples/quickstart/run.py
 This generates synthetic inputs, runs GenMap to prepare reference regions and
 checks for `CALLED 3x`, without downloads. The example checks the software
 workflow and has no biological meaning. Open `examples/quickstart/output/result/report.html`;
-the same directory contains `result.tsv` and PDF/PNG figures under `figures/`.
+the same directory contains `result.tsv`, `chromosome_support.tsv`, `evidence.pdf` and `evidence.png`.
 
 ## Basic MapPloid workflow
 
@@ -68,21 +68,25 @@ For BAM lists, `--threads N` (short form `-t N`) budgets N CPUs: at most N BAMs 
 Reuse reference assets for the same reference and preparation settings.
 Repeat the same command to resume or reuse verified results.
 
-## Example results
+## Python source results (output schema 5)
 
 | File | Use |
 |---|---|
 | `report.html` | Result report; batch reports link to individual samples |
 | `result.tsv` | Ploidy, status, fitting SNP count, delta BIC and analyzed region size |
 | `regions.bed` | Analysis regions for a sample |
-| `details/run.json` | Settings, model fits, reasons and warnings |
-| `details/run.log` | Execution messages and errors |
+| `chromosome_support.tsv` | Per-sequence SNP counts, supported model, BIC values and status |
+| `evidence.pdf` / `evidence.png` | Three model-fit panels, vector PDF / 600-dpi PNG |
+| `run.log` | Settings, diagnostics, execution messages and errors |
 
-`CALLED` reports 2x, 3x or 4x; `UNCERTAIN` means no definitive call; `FAILED` means
-a runtime error. Add `--export-figures` for PDF/PNG, or `--keep-details` to retain
-intermediate data.
+`CALLED` reports 2x, 3x or 4x; `UNCERTAIN` means no definitive call; `FAILED` means a runtime error.
+Evidence figures are exported automatically when fits are available. They contain only the 2x, 3x and 4x model panels; chromosome support is in the TSV and HTML table.
+No empty figure is generated without fitted data; the chromosome TSV contains only its header when unavailable.
 
-Reports combine observed/model-fitted distributions with a chromosome support matrix underneath; `--export-figures` exports the combined figure as `evidence.pdf/png`.
+Sample outputs contain no JSON, lock files, `details/` or `figures/`. Batch outputs contain `result.tsv`, `report.html`, `run.log` and `samples/`.
+Resume state is stored under `${XDG_CACHE_HOME:-~/.cache}/mapploid`; set `MAPPLOID_CACHE_DIR` to choose a location outside the output directory. The cache path is recorded in `run.log`.
+Stage intermediates are cleaned after verified completion; `--keep-details` retains them in the cache.
+Output schema is 5: keep older results and use a new output directory. Existing reference assets, including the required `assets.json`, remain reusable.
 
 ## Documentation
 

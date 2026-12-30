@@ -54,7 +54,7 @@ class PipelineTests(unittest.TestCase):
         result=p.call(config)
         row=self.result(result)
         self.assertEqual(row['status'],'UNCERTAIN')
-        self.assertEqual(p.read_json(result.parent/'details/run.json')['result']['reason'],'NO_COVERAGE')
+        self.assertEqual(p.read_json(p.run_cache(result.parent)/'run.json')['result']['reason'],'NO_COVERAGE')
         modified=result.stat().st_mtime_ns
         self.assertEqual(p.call(config),result)
         self.assertEqual(modified,result.stat().st_mtime_ns)
@@ -66,7 +66,7 @@ class PipelineTests(unittest.TestCase):
         self.bg.write_text('chr1\t0\t1951\t0.5\n')
         self.prepare()
         result=p.call(p.CallConfig(self.bam,self.assets,self.root/'out'))
-        self.assertEqual(p.read_json(result.parent/'details/run.json')['result']['reason'],'NO_ELIGIBLE_REGIONS')
+        self.assertEqual(p.read_json(p.run_cache(result.parent)/'run.json')['result']['reason'],'NO_ELIGIBLE_REGIONS')
         self.assertEqual((self.root/'out/regions.bed').read_text(),'')
 
     def test_asset_content_change_is_rejected(self):
@@ -96,7 +96,7 @@ class PipelineTests(unittest.TestCase):
         # Mixed 20/75 bp reads reach counting with k=50; no biallelic sites are expected.
         self.assertEqual(status,0)
         self.assertEqual(self.result(output/'result.tsv')['status'],'UNCERTAIN')
-        record=p.read_json(output/'details/run.json')
+        record=p.read_json(p.run_cache(output)/'run.json')
         self.assertEqual(record['state'],'COMPLETE')
         self.assertEqual(record['result']['reason'],'NO_VALID_SITES')
         self.assertGreater(record['stages'][-1]['counts']['extraction']['acgt_observations'],0)
@@ -106,7 +106,7 @@ class PipelineTests(unittest.TestCase):
         self.prepare()
         with self.assertRaisesRegex(RuntimeError,'samtools'):
             p.call(p.CallConfig(self.bam,self.assets,self.root/'out',samtools_executable='no-such-samtools'))
-        self.assertEqual(p.read_json(self.root/'out/details/run.json')['state'],'FAILED')
+        self.assertEqual(p.read_json(p.run_cache(self.root/'out')/'run.json')['state'],'FAILED')
         self.assertEqual(self.result(self.root/'out/result.tsv')['status'], 'FAILED')
         self.assertTrue((self.root/'out/report.html').is_file())
 
@@ -161,10 +161,10 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(counts_calls,['stage_1','stage_2','stage_2'])
         self.assertEqual(self.result(result)['predicted_ploidy'],'3x')
         self.assertEqual(self.result(result)['status'],'CALLED')
-        self.assertIn('LOW_BOOTSTRAP_SUPPORT',p.read_json(result.parent/'details/run.json')['result']['warnings'])
-        self.assertEqual(p.read_json(result.parent/'details/run.json')['result']['reason'],'NONE')
+        self.assertIn('LOW_BOOTSTRAP_SUPPORT',p.read_json(p.run_cache(result.parent)/'run.json')['result']['warnings'])
+        self.assertEqual(p.read_json(p.run_cache(result.parent)/'run.json')['result']['reason'],'NONE')
         self.assertEqual((self.root/'out/regions.bed').read_text(),'chr1\t50\t1000\n')
-        self.assertFalse((self.root/'out/details/stage_3').exists())
+        self.assertFalse((p.run_cache(self.root/'out')/'stage_3').exists())
 
 
 if __name__=='__main__':

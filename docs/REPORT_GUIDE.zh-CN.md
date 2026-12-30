@@ -4,7 +4,7 @@
 
 [主文档](../README.zh-CN.md) · [命令行参考](CLI.zh-CN.md)
 
-结果报告文件 `report.html`，后续分析读取 `result.tsv`，完整诊断值查看 `details/run.json`。
+结果报告文件为 `report.html`，后续分析读取 `result.tsv` 和 `chromosome_support.tsv`，运行参数和完整诊断查看 `run.log`。
 
 报告顶部使用六列表格：`Sample`、`Ploidy`、`Status`、`Analyzed region (Mb)`、`Available qualifying SNPs`、`Fitting SNPs`。样本名与结果在表内显示。
 
@@ -14,7 +14,7 @@
 |---|---|
 | CALLED | 三项判定要求均通过，报告倍性为 2x、3x 或 4x |
 | UNCERTAIN | 未得到明确判定；显示的最佳候选仍只是候选 |
-| FAILED | 运行失败；查看 `details/run.log` 及 `details/run.json` 中的原因 |
+| FAILED | 运行失败；查看 `run.log` 和报告中的原因 |
 | Best candidate | 可用模型中 BIC 最优的候选，不一定得到明确倍性判定 |
 | Analyzed region (Mb) | 最终分析区域大小，不是基因组大小 |
 | Available qualifying SNPs | 通过位点过滤的可用 SNP 数 |
@@ -24,7 +24,7 @@
 
 主 TSV 包含 `sample`、`predicted_ploidy`、`status`、`selected_sites`、`delta_bic`、`analyzed_region_mb` 六列。
 批量 TSV 增加 `result_file`。
-原因和警告位于各样本 `details/run.json` 的 `result` 下。
+原因和警告保留在各样本的 `run.log` 和报告诊断部分。
 
 ## 判定要求与辅助诊断
 
@@ -50,44 +50,38 @@ Bootstrap 支持度以全部计划重复为分母，未得到有效模型结果�
 
 ## 观测与理论拟合分布图
 
-三行分别对应 2x、3x、4x 候选，使用相同拟合 SNP、分箱和坐标尺度。每张图保留一个总标题 `Observed and model-fitted distributions`，同时保留各模型标题及染色体支持矩阵标题；仅删除重复的 HTML 章节标题和图下说明；解释见本指南。
+图中仅保留 2x、3x、4x 三个拟合面板，使用相同拟合 SNP、分箱和坐标尺度。顶部标题是样本名，面板编号为 a、b、c；白色背景、细边框、浅色点状网格，灰色观测分布配蓝／橙／绿拟合线。
 
 | 图内标签 | 含义 |
 |---|---|
 | Observed | 灰色观测分布 |
 | Fitted model | 彩色拟合分布 |
 | Minor allele fraction | 次要等位基因计数除以两个主要等位基因的计数之和 |
-| Sites (%) | 每个分箱中的拟合位点百分比 |
+| Sites per bin (%) | 每个分箱中的拟合位点百分比 |
 | ΔBIC | 当前模型 BIC 减去最优模型 BIC；最优模型为零 |
-| BEST | 拟合模型中的最佳候选，不独立表示已得到明确判定 |
-| not converged | 对应模型未收敛 |
+| Best fit | 拟合模型中 BIC 最小的模型 |
+| Not converged | 对应模型未收敛 |
 
 图中各模型的 ΔBIC 与 TSV 中唯一的 `delta_bic` 不同，后者比较最优与次优模型。
 曲线使用各模型自己的拟合参数、观测深度分布和似然中的离散截断，不做平滑。
-`--export-figures` 导出 PDF 和 300 dpi PNG；不导出独立 SVG，离线 HTML 内部仍嵌入矢量图。
-没有可用模型证据时不生成空图。
+有拟合数据时默认在样本目录导出矢量 `evidence.pdf` 和 600 dpi `evidence.png`（150 × 185 mm）。离线 HTML 内嵌相同图的矢量版本，不另存 SVG。
+无可用拟合数据时不生成空图。`--export-figures` 继续兼容旧命令，无需指定。
 
-## 染色体倍性模型支持图
+## 染色体支持表
 
-`Chromosome model support` 以矩阵形式放在三个分布面板下方，合并为一张图。染色体按列排列，并按自然顺序排序（chr1、chr2、…、chr10）；2x、3x、4x 按行排列，颜色与上方模型一致。拟合 SNP 数、ΔBIC 和各序列状态保留在报告的 **Detailed diagnostics → Reference-sequence fits** 表格中。
+`chromosome_support.tsv` 按参考序列自然顺序排列（chr1、chr2、…、chr10），每条序列一行。HTML 的 **Detailed diagnostics → Reference-sequence fits** 同时显示摘要，不再绘制染色体矩阵。
 
-| 色块 / 状态 | 含义 |
+| 列 | 含义 |
 |---|---|
-| 实色块 / Supported | 达到染色体诊断要求，支持色块所在行的倍性模型 |
-| 斜线块 / Low separation | 显示 BIC 最优候选，但模型区分不足，不计入染色体一致率的投票 |
-| 灰色整列 / NA | 拟合 SNP 不足、模型未全部收敛或 BIC 非有限，不能赋予明确支持 |
+| sample | 样本名 |
+| chrom | 染色体或参考序列名 |
+| sites | 拟合 SNP 数 |
+| best_model / best_hypothesis | BIC 最优模型及其 2x、3x 或 4x 标签 |
+| delta_bic | 次优模型 BIC 减去最优模型 BIC |
+| bic_2x / bic_3x / bic_4x | 三个模型的 BIC |
+| status | PASS、LOW_DELTA_BIC、TOO_FEW_SITES 或 UNRESOLVED |
 
-默认染色体诊断要求为至少 200 个拟合 SNP、三个模型全部收敛且 BIC 有限、次优减最优 BIC 至少为 10。只展示最终分析阶段中含拟合 SNP 的参考序列；没有显示的序列未被评估。此诊断不改变全局倍性判定，也不单独构成染色体非整倍性的确认。
-
-HTML 自动嵌入合并图。`--export-figures` 导出 `figures/evidence.pdf` 和 `figures/evidence.png`（300 dpi）。每个矩阵区块最多 12 条序列，每页最多 24 条；额外页面重复上方分布面板，文件名为 `evidence_002`、`evidence_003` 等，不截断序列列表。长序列名自动换行。
-
-已完成的旧结果会被续跑机制直接复用，不会自动改写报告。如需从已有结果导出合并图，在版本目录运行：
-
-```bash
-python scripts/export_chromosome_support.py --run-json sample_result/details/run.json --out combined_figures --combined
-```
-
-省略 `--combined` 可单独导出支持矩阵，文件名为 `chromosome_support.pdf/png`（多页时为 `chromosome_support_001`、`_002` 等）。输出目录须为空或尚不存在；脚本读取单样本记录，不重新计数或拟合，也不改写原报告及完成标记。
+仅记录最终阶段中含拟合 SNP 的参考序列，不截断序列列表。没有可用染色体拟合时 TSV 仅有表头，缺失数值以 `NA` 表示。
 
 ## 原因及警告
 
@@ -117,10 +111,9 @@ python scripts/export_chromosome_support.py --run-json sample_result/details/run
 | TOO_FEW_BLOCKS | 可用于重采样的有位点 5 Mb 区块少于 5 个 |
 | RHO_AT_BOUNDARY | 拟合离散参数接近允许的边界 |
 | A_AT_BOUNDARY | 四倍体外侧峰权重接近下界 |
-| A_AT_UPPER_BOUNDARY | 四倍体中央峰权重接近零；保留在运行记录中，HTML 不展示此条 |
+| A_AT_UPPER_BOUNDARY | 四倍体中央峰权重接近零；保留在日志中，HTML 不展示此条 |
 | MODEL_ASSUMPTION_SENSITIVE | 放宽四倍体外侧峰约束后，最佳候选发生变化 |
 
-报告省略输入和分析设置区块。输入路径、请求与实际过滤参数及输入提示仍可通过页脚的运行记录或日志链接查看。过滤展示后没有其他提示时显示 `No additional displayed warnings.`。
 
 ## 详细部分与批量总览
 
@@ -128,7 +121,7 @@ python scripts/export_chromosome_support.py --run-json sample_result/details/run
 |---|---|
 | Detailed diagnostics | 原因、警告，以及可用时各参考序列的拟合结果 |
 | Reference-sequence fits | 序列名称、SNP 数、候选、delta BIC 和状态 |
-| Result table / Run record / Run log / Analysis regions | 分别链接到 TSV、详细 JSON、运行日志及 BED 区域 |
+| Result table / Run log / Chromosome support / Analysis regions | 结果 TSV、日志、染色体 TSV 及 BED 区域的链接 |
 | Sample overview | 批量进度、各状态数量及已判定倍性的数量 |
 | Search sample / All statuses | 按样本名搜索、按状态筛选 |
 
@@ -137,9 +130,10 @@ python scripts/export_chromosome_support.py --run-json sample_result/details/run
 
 ## 运行记录与兼容性
 
-主拟合使用 25,000–100,000 个 SNP；超过上限时按各染色体位点数比例分配配额并进行确定性抽样。
-分析区域大小以 Mb 表示。输出结构版本为 4，旧版结果目录不能直接复用；既有参考资源仍可用于 `call --assets`。
+主拟合使用 25,000–100,000 个 SNP，超过上限时按染色体位点数比例进行确定性抽样。区域大小以 Mb 报告。
+版本仍为 0.10.5，输出 schema 升为 5；旧结果保留，使用新输出目录。已有参考资源和 `assets.json` 仍可复用。
 
-`details/run.json` 记录输入身份、请求与实际设置、随机种子、阶段摘要、模型拟合、诊断和绘图数据。
-BAM 身份由路径、大小和修改时间标识，索引和参考资源清单另有 SHA256 校验值；这不等于整个 BAM 的校验值。
-`details/run.log` 记录执行消息及异常详情，小型隐藏完成标记和目录锁用于结果校验及续跑。
+`run.log` 保留输入身份、请求与实际参数、随机种子、阶段摘要、模型拟合及诊断、运行消息和异常详情。
+内部运行记录（含绘图数据）、完成校验和检查点位于独立缓存，路径记入日志。BAM 身份以路径、大小和修改时间核对，索引及资源清单另有 SHA256 校验，不是整个 BAM 的校验和。
+缓存默认位于 `${XDG_CACHE_HOME:-~/.cache}/mapploid`，可通过 `MAPPLOID_CACHE_DIR` 指定输出目录之外的位置。正常完成后清理阶段中间文件，`--keep-details` 可在缓存中保留它们。
+样本目录无 JSON、锁文件、`details/` 和 `figures/`；结果可独立复制并离线查看。缓存缺失或输出被移动后，请使用新输出目录重算，详见命令行参考。

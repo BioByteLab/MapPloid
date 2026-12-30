@@ -50,7 +50,7 @@ python examples/quickstart/run.py
 脚本生成合成输入，调用 GenMap 准备参考区域并检查 `CALLED 3x`，无需下载数据。
 样例用于检查软件流程，无任何生物学意义。
 打开 `examples/quickstart/output/result/report.html`；同目录包含 `result.tsv`，
-`figures/` 下提供 PDF/PNG 图。
+同一目录下提供 `chromosome_support.tsv`、`evidence.pdf` 和 `evidence.png`。
 
 ## MapPloid基础流程
 
@@ -66,21 +66,25 @@ mapploid call --bam-list bams.txt --assets reference_assets --out batch_results 
 
 `bams.txt` 每行一个 BAM 路径。参考及准备参数相同时可复用参考资源。
 重复相同命令可续跑或复用校验通过的结果。
-## 结果示例
+## Python 源码版结果（输出 schema 5）
 
 | 文件 | 用途 |
 |---|---|
 | `report.html` | 结果报告；批量报告可打开各样本结果 |
 | `result.tsv` | 倍性、状态、拟合 SNP 数、delta BIC 和分析区域大小 |
 | `regions.bed` | 单样本分析区域 |
-| `details/run.json` | 参数、模型拟合、原因及警告 |
-| `details/run.log` | 执行消息及错误 |
+| `chromosome_support.tsv` | 各参考序列的 SNP 数、支持模型、BIC 和状态 |
+| `evidence.pdf` / `evidence.png` | 三个模型拟合面板，矢量 PDF / 600 dpi PNG |
+| `run.log` | 运行参数、诊断、执行消息及错误 |
 
-`CALLED` 表示判为 2x、3x 或 4x；`UNCERTAIN` 表示无法明确判定；`FAILED` 表示运行错误。
-添加 `--export-figures` 导出 PDF/PNG，添加 `--keep-details` 保留中间数据。
+`CALLED` 表示得到 2x、3x 或 4x 判定；`UNCERTAIN` 表示没有明确判定；`FAILED` 表示运行失败。
+有拟合数据时默认导出 evidence 图，无需添加参数。图中仅包含 2x、3x、4x 模型拟合，染色体支持情况见 TSV 和 HTML 表格。
+无拟合数据时不生成空图；染色体数据不可用时 TSV 仅保留表头。
 
-
-报告将观测与理论拟合分布图和下方的染色体支持矩阵合并展示；`--export-figures` 导出合并图 `evidence.pdf/png`。
+样本结果目录不生成 JSON、锁文件、`details/` 或 `figures/`。批量目录包含 `result.tsv`、`report.html`、`run.log` 和 `samples/`。
+续跑缓存默认位于 `${XDG_CACHE_HOME:-~/.cache}/mapploid`，可用 `MAPPLOID_CACHE_DIR` 指定输出目录之外的位置。缓存路径记入 `run.log`。
+正常完成后自动清理缓存中的阶段中间文件；`--keep-details` 可在缓存中保留这些文件。
+输出结构为 schema 5，旧结果请保留并使用新输出目录；参考资源仍可复用，包括必要的 `assets.json`。
 
 ## 文档
 

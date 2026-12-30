@@ -66,8 +66,7 @@ def run():
     status = main(prepare_args)
     if status:
         return status
-    call_args = ["call", "--bam", str(bam), "--assets", str(assets), "--out", str(result),
-                 "--export-figures"]
+    call_args = ["call", "--bam", str(bam), "--assets", str(assets), "--out", str(result)]
     print("[3/3] Call ploidy and export PDF/PNG:", flush=True)
     print(shlex.join([sys.executable, str(ROOT / "mapploid"), *call_args]), flush=True)
     status = main(call_args)

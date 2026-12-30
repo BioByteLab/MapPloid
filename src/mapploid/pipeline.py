@@ -18,7 +18,7 @@ import traceback
 import uuid
 
 from . import __version__
-from .reporting import OUTPUT_SCHEMA, RESULT_FIELDS, clean_json, finite, write_sample_report
+from .reporting import OUTPUT_SCHEMA, RESULT_FIELDS, clean_json, finite, write_sample_report, write_chromosome_table
 from .bam_counts import BamCountConfig, build_bam_counts, validate_inputs, _find_bam_index
 from .panel import PanelConfig, build_panels
 from .ploidy_model import DEFAULT_MAX_SITES, DEFAULT_MIN_SITES, PloidyModelConfig, run_ploidy_model
@@ -53,7 +53,7 @@ class CallConfig:
     pair_purity: float = 0.95
 
     keep_details: bool = False
-    export_figures: bool = False
+    export_figures: bool = True
 
     def count_filters(self):
         return {name: getattr(self, name) for name in (
@@ -108,15 +108,64 @@ def write_table(path, rows):
     temp.replace(path)
 
 
+def cache_base(root):
+    """Keep resumable state outside public results; allow a shared HPC cache."""
+    default = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "mapploid"
+    base = Path(os.environ.get("MAPPLOID_CACHE_DIR", default)).expanduser().resolve()
+    if base.is_relative_to(Path(root).resolve()):
+        raise ValueError("MAPPLOID_CACHE_DIR must be outside the output directory")
+    return base
+
+
+def run_cache(root):
+    root = Path(root).resolve()
+    info = root.stat()
+    # Recreated output directories must not inherit checkpoints from deleted runs.
+    key = hashlib.sha256(f"{root}\0{info.st_dev}\0{info.st_ino}".encode()).hexdigest()
+    return cache_base(root) / "runs" / key
+
+
 @contextmanager
-def output_lock(root):
-    root.mkdir(parents=True, exist_ok=True)
-    with (root / ".mapploid.lock").open("a") as handle:
+def output_lock(root, *, external=True):
+    root = Path(root).resolve()
+    key = hashlib.sha256(str(root).encode()).hexdigest()
+    lock = cache_base(root) / "locks" / (key + ".lock") if external else root / ".mapploid.lock"
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    # Never unlink a lock file: waiters must continue to use the same inode.
+    with lock.open("a") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RuntimeError(f"another MapPloid process is using {root}") from exc
+        root.mkdir(parents=True, exist_ok=True)
         yield
+
+
+def verify_completion(root, work):
+    complete = work / "complete.json"
+    if complete.exists():
+        saved = read_json(complete)
+        verify_checksums(root, saved["sha256"])
+        if sha256(work / "run.json") != saved["record_sha256"]:
+            raise ValueError(f"run cache is modified: {work / 'run.json'}")
+
+
+def completion_record(root, work, files):
+    hashes = output_checksums(root, files)
+    verify_checksums(root, hashes)
+    return dict(version=__version__, output_schema=OUTPUT_SCHEMA, sha256=hashes,
+                record_sha256=sha256(work / "run.json"))
+
+
+def log_run_summary(log, record):
+    """Retain readable provenance and diagnostics without a public JSON file."""
+    from pprint import pformat
+    summary = {k: v for k, v in record.items() if k != "stages"}
+    summary["stages"] = [
+        {**stage, "model": {k: v for k, v in stage.get("model", {}).items()
+                            if k != "frequency_profile"}, "chromosomes": "See chromosome_support.tsv"}
+        for stage in record.get("stages", [])]
+    log.write("\nRun settings and diagnostics:\n" + pformat(summary, sort_dicts=False) + "\n")
 
 
 def check_signature(root, signature):
@@ -162,7 +211,7 @@ def prepare(config: PrepareConfig):
                      min_region_length=config.min_region_length,
                      mismatches=2, genmap_executable=config.genmap_executable,
                      exclude_beds=[dict(identity(p), sha256=sha256(p)) for p in config.exclude_beds])
-    with output_lock(root):
+    with output_lock(root, external=False):
         check_signature(root, signature)
         if (root / "assets.json").exists():
             load_assets(root)
@@ -253,21 +302,21 @@ def empty_evidence(reason):
 
 def run_request(root, request):
     """Check ownership without overwriting a completed or incompatible run."""
-    record_path = root / "details" / "run.json"
+    record_path = run_cache(root) / "run.json"
     if record_path.exists():
         previous = read_json(record_path)
         if previous.get("output_schema") != OUTPUT_SCHEMA or previous.get("request") != request:
             raise ValueError(f"inputs or settings changed; use a new output directory: {root}")
         return previous
-    if any(p.name != ".mapploid.lock" for p in root.iterdir()):
-        raise ValueError(f"output directory is not an empty MapPloid run: {root}")
+    if any(root.iterdir()):
+        raise ValueError(f"output directory has no matching run cache; use a new output directory: {root}")
     return {}
 
 
 def cleanup_stages(root, keep_details):
     if keep_details:
         return
-    for p in (root / "details").glob("stage_*"):
+    for p in root.glob("stage_*"):
         if p.is_dir() and re.fullmatch(r"stage_[0-9]+", p.name) and not p.is_symlink():
             try:
                 shutil.rmtree(p)
@@ -304,15 +353,13 @@ def call(config: CallConfig):
                    samtools=config.samtools_executable, filters=config.count_filters(),
                    min_depth_inclusive=False,
                    model_site_limits=dict(min_sites=DEFAULT_MIN_SITES, max_sites=DEFAULT_MAX_SITES),
-                   output_options=dict(keep_details=config.keep_details, export_figures=config.export_figures))
-    if config.export_figures:
-        request["output_options"]["figure_formats"] = ["pdf", "png"]
+                   output_options=dict(keep_details=config.keep_details, figure_formats=["pdf", "png"]))
     with output_lock(root):
+        work = run_cache(root)
         previous = run_request(root, request)
-        complete = root / ".mapploid.complete.json"
+        complete = work / "complete.json"
         # Verify final artifacts before touching them, including the run record and log.
-        if complete.exists():
-            verify_checksums(root, read_json(complete)["sha256"])
+        verify_completion(root, work)
         record = dict(previous)
         history = []
         start = time.monotonic()
@@ -334,7 +381,7 @@ def call(config: CallConfig):
                 raise ValueError("inputs or settings changed; use a new output directory")
         if complete.exists():
             load_assets(assets)
-            cleanup_stages(root, config.keep_details)
+            cleanup_stages(work, config.keep_details)
             return root / "result.tsv"
         record.update(version=__version__, output_schema=OUTPUT_SCHEMA, request=request,
                       state="RUNNING", model_settings=model_settings,
@@ -342,11 +389,13 @@ def call(config: CallConfig):
                       stages=[], started_at=previous.get("started_at", datetime.now(timezone.utc).isoformat()))
         record.pop("result", None)
         record.pop("error", None)
-        atomic_json(root / "details/run.json", clean_json(record))
-        log_path = root / "details/run.log"
+        atomic_json(work / "run.json", clean_json(record))
+        log_path = root / "run.log"
         try:
             with log_path.open("a", encoding="utf-8") as log:
                 log.write(f"MapPloid {__version__}: starting/resuming {sample}\n")
+                log.write(f"Run cache: {work}\n")
+                log.write(f"Requested settings: {request}\n")
                 log.flush()
             manifest = load_assets(assets)
             reference = assets / "reference.fa"
@@ -360,9 +409,9 @@ def call(config: CallConfig):
             _, input_warnings = validate_inputs(bam, reference, first_bed, None, allow_empty=True)
             record["input_warnings"] = input_warnings
             record["reference"] = {k: v for k, v in manifest.items() if k not in ("stages", "sha256")}
-            atomic_json(root / "details/run.json", clean_json(record))
+            atomic_json(work / "run.json", clean_json(record))
             for number, stage in enumerate(manifest["stages"], 1):
-                directory = root / "details" / f"stage_{number}"
+                directory = work / f"stage_{number}"
                 directory.mkdir(exist_ok=True)
                 bed = assets / stage["bed"]
                 checkpoint = directory / "complete.json"
@@ -370,7 +419,7 @@ def call(config: CallConfig):
                 print(f"[MapPloid] {sample}: analyzing {stage['bases'] / 1e6:.3f} Mb", file=sys.stderr)
                 if checkpoint.exists():
                     saved = read_json(checkpoint)
-                    verify_checksums(root, saved["sha256"])
+                    verify_checksums(work, saved["sha256"])
                     summary = saved["summary"]
                     evidence = summary["evidence"]
                 else:
@@ -405,10 +454,10 @@ def call(config: CallConfig):
                         counts={k: v for k, v in counts_info.items() if k != "outputs"},
                         model={k: v for k, v in model_info.items() if k != "outputs"},
                         chromosomes=chromosomes))
-                    atomic_json(checkpoint, dict(summary=summary, sha256=output_checksums(root, files)))
+                    atomic_json(checkpoint, dict(summary=summary, sha256=output_checksums(work, files)))
                 history.append(summary)
                 record["stages"] = history
-                atomic_json(root / "details/run.json", clean_json(record))
+                atomic_json(work / "run.json", clean_json(record))
                 if evidence["predicted_ploidy"] != "UNCERTAIN":
                     break
             row = compact_row(sample, evidence, stage)
@@ -420,14 +469,14 @@ def call(config: CallConfig):
             temporary = root / "regions.bed.tmp"
             shutil.copyfile(bed, temporary)
             temporary.replace(root / "regions.bed")
-            artifacts = write_sample_report(root, record, config.export_figures)
+            write_chromosome_table(root, record)
+            artifacts = write_sample_report(root, record)
             with log_path.open("a", encoding="utf-8") as log:
+                log_run_summary(log, record)
                 log.write(f"Complete: {row['predicted_ploidy']}; {row['status']}\n")
-            atomic_json(root / "details/run.json", clean_json(record))
-            artifacts += [root / "result.tsv", root / "regions.bed", root / "details/run.json", log_path]
-            hashes = output_checksums(root, artifacts)
-            verify_checksums(root, hashes)
-            atomic_json(complete, dict(version=__version__, output_schema=OUTPUT_SCHEMA, sha256=hashes))
+            atomic_json(work / "run.json", clean_json(record))
+            artifacts += [root / "result.tsv", root / "regions.bed", root / "chromosome_support.tsv", log_path]
+            atomic_json(complete, completion_record(root, work, artifacts))
         except BaseException as exc:
             # Keep checkpoints and logs. Only a verified COMPLETE marker authorizes cleanup.
             record.update(state="INTERRUPTED" if isinstance(exc, KeyboardInterrupt) else "FAILED",
@@ -435,14 +484,16 @@ def call(config: CallConfig):
                           result=compact_row(sample, error="INTERRUPTED" if isinstance(exc, KeyboardInterrupt) else exc))
             with log_path.open("a", encoding="utf-8") as log:
                 log.write(traceback.format_exc())
-            atomic_json(root / "details/run.json", clean_json(record))
+                log_run_summary(log, record)
+            atomic_json(work / "run.json", clean_json(record))
             write_table(root / "result.tsv", [{k: record["result"][k] for k in RESULT_FIELDS}])
             try:
+                write_chromosome_table(root, record)
                 write_sample_report(root, record)
             except Exception as report_error:
                 with log_path.open("a", encoding="utf-8") as log:
                     log.write(f"Could not render failure report: {report_error}\n")
             raise
-        cleanup_stages(root, config.keep_details)
+        cleanup_stages(work, config.keep_details)
     print(f"[MapPloid] {sample}: {row['predicted_ploidy']}; report: {root / 'report.html'}", file=sys.stderr)
     return root / "result.tsv"

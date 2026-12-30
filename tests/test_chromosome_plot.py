@@ -63,7 +63,7 @@ class ChromosomePlotTests(unittest.TestCase):
         for label, row in zip(labels, rows):
             self.assertEqual(label.get_text().replace('\n', ''), row['chrom'])
 
-    def test_combined_plot_contains_distributions_and_aligned_matrix(self):
+    def test_evidence_contains_only_three_aligned_model_panels(self):
         from mapploid import reporting
         stage = dict(model=dict(fits={str(p): dict(bic=p, converged=True) for p in (2,3,4)},
                                 frequency_profile=dict(edges=[.15,.25,.35,.5], observed=[.2,.5,.3],
@@ -78,11 +78,11 @@ class ChromosomePlotTests(unittest.TestCase):
         with patch.object(reporting, 'save_report_figure', capture):
             svg, _ = evidence_figure(stage)
         self.assertEqual(svg.count('<svg'), 1)
-        self.assertIn('Chromosome model support', svg)
+        self.assertNotIn('Chromosome model support', svg)
+        self.assertNotIn('>chr1</text>', svg)
         self.assertTrue(all(f'{p}x model' in svg for p in (2,3,4)))
-        self.assertEqual(len(figures[0].axes), 4)
+        self.assertEqual(len(figures[0].axes), 3)
         positions = [ax.get_position() for ax in figures[0].axes]
-        self.assertLess(positions[3].y1, positions[2].y0)
         for box in positions[1:]:
             self.assertAlmostEqual(box.x0, positions[0].x0, places=5)
             self.assertAlmostEqual(box.x1, positions[0].x1, places=5)

@@ -54,8 +54,8 @@ For BAM lists, `--threads N` (short form `-t N`) budgets N CPUs: at most N BAMs 
 | --assets DIR | Required | Directory created by `prepare --out` |
 | --out DIR | Required | Single-sample output directory or batch summary directory |
 | --sample NAME | BAM filename without `.bam` | Single-sample name; not allowed with `--bam-list` |
-| --keep-details | Off by default | Retain stage tables and intermediate site data after completion |
-| --export-figures | Off by default | Export the combined distribution fits and lower chromosome support matrix as evidence.pdf/png (PDF and 300-dpi PNG) when evidence is available |
+| --keep-details | Off | Retain stage tables and intermediate site data in the external cache after completion |
+| --export-figures | Compatibility option | PDF and 600-dpi PNG model-fit evidence is already exported by default |
 
 Blank lines and lines starting with `#` in BAM lists are ignored. Relative paths resolve from the list's directory. BAM filenames must be distinct and samples must share a reference. Batch results are under `samples/SAMPLE/`; the batch TSV adds a `result_file` column.
 
@@ -92,4 +92,12 @@ python examples/quickstart/run.py --out /tmp/mapploid_demo_new
 | 2 | Invalid command-line arguments rejected by the argument parser |
 | 130 | Interrupted during execution |
 
-Rerun the same command to resume or reuse verified results. Changed inputs, settings, output options or software version require a new output directory. Failed/interrupted samples retain checkpoints. For a missing BAM, supply the file and rerun the same batch command. Execution details are in `details/run.log`; structured reasons and warnings are in `details/run.json`. See the [report guide](REPORT_GUIDE.md) for their interpretation.
+
+Settings, diagnostics and errors are in `run.log`; reasons and warnings are also displayed in `report.html`. See the [report guide](REPORT_GUIDE.md).
+
+Output schema is 5. Use new output directories for older results; existing reference assets remain compatible.
+Run records, completion checksums, checkpoints and locks live under `${XDG_CACHE_HOME:-~/.cache}/mapploid`.
+Set `MAPPLOID_CACHE_DIR=/path/to/cache` to select a location outside the output directory. For resuming across cluster nodes, use the same shared cache with working file locks.
+The exact cache path is in `run.log`. Failed or interrupted runs keep intermediates; successful runs clean them unless `--keep-details` is set.
+Copied results remain readable offline. Moving the output, deleting its cache or changing the cache location prevents in-place resuming; rerun into a new output directory.
+Do not delete the cache while jobs are running: its lock files coordinate concurrent access. Reference preparation still retains required files such as `assets.json`.

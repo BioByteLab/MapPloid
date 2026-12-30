@@ -153,14 +153,14 @@ class FilterCliIntegrationTests(unittest.TestCase):
                 args.extend(['--'+key.replace('_', '-'), str(value)])
             with redirect_stdout(StringIO()):
                 self.assertEqual(main(args), 0)
-            stage = output/'details/stage_1'
+            stage = pipeline.run_cache(output)/'stage_1'
             with gzip.open(stage/'counts/sample.biallelic_sites.tsv.gz', 'rt') as handle:
                 rows = list(csv.DictReader(handle, delimiter='\t'))
             self.assertEqual([int(row['position']) for row in rows], [126, 326, 526, 726, 926])
             model_config = json.loads((stage/'model/run_config.json').read_text())
             self.assertEqual(model_config['min_sites'], 25_000)
             self.assertEqual(model_config['max_sites'], 100_000)
-            request_path = output/'details/run.json'
+            request_path = pipeline.run_cache(output)/'run.json'
             run_record = json.loads(request_path.read_text())
             request = run_record['request']
             self.assertEqual(request['model_site_limits'], dict(min_sites=25_000, max_sites=100_000))

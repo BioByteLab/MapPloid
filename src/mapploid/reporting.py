@@ -9,7 +9,7 @@ import textwrap
 from pathlib import Path
 import uuid
 
-OUTPUT_SCHEMA = 4
+OUTPUT_SCHEMA = 5
 RESULT_FIELDS = ("sample", "predicted_ploidy", "status", "selected_sites", "delta_bic",
                  "analyzed_region_mb")
 PRIMARY_WARNINGS = {
@@ -128,90 +128,77 @@ def diagnostics(stage, settings):
     ]
     return gates, rows
 
-def evidence_figure(stage, export_dir=None):
-    """Combined distributions and chromosome support, with bounded page size."""
+def evidence_figure(stage, export_dir=None, sample=None):
+    """Three model-fit panels, identical in standalone exports and offline HTML."""
     model = stage.get("model", {})
-    fits = model.get("fits", {})
     profile = model.get("frequency_profile", {})
-    curves = profile.get("fitted_models", {})
-    edges = profile.get("edges", [])
-    if not edges or not curves:
+    if not profile.get("edges") or not profile.get("fitted_models"):
         return "", []
     import matplotlib as mpl
     from matplotlib.figure import Figure
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib import font_manager
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
+    from matplotlib.ticker import MaxNLocator
     import numpy as np
 
-    observed = np.asarray(profile["observed"]) * 100
-    valid_bics = {p: float(f["bic"]) for p, f in fits.items() if finite(f.get("bic"))}
-    best = min(valid_bics, key=valid_bics.get) if valid_bics else None
-    colors = {2: "#597181", 3: "#d79246", 4: "#82475f"}
-    files, images = [], []
-    rows = chromosome_rows(stage)
-    columns = min(12, len(rows))
-    pages = max(1, (len(rows) + 23) // 24)
-    with mpl.rc_context({"font.size": 10, "svg.fonttype": "none", "svg.hashsalt": "MapPloid",
-                         "pdf.fonttype": 42, "ps.fonttype": 42, "font.family": "DejaVu Sans"}):
-        for page_index in range(pages):
-            subset = rows[page_index * 24:(page_index + 1) * 24]
-            extra_height = chromosome_matrix_height(subset, columns) if subset else 0
-            fig = Figure(figsize=(6.2, 7.2 + extra_height), layout="constrained")
-            groups = [subset[i:i + 12] for i in range(0, len(subset), 12)]
-            grid = fig.add_gridspec(3 + len(groups), 1, height_ratios=[1, 1, 1] + [.5] * len(groups))
-            axes = [fig.add_subplot(grid[0])]
-            axes += [fig.add_subplot(grid[i], sharex=axes[0], sharey=axes[0]) for i in (1, 2)]
-            for ax in axes[:2]:
-                ax.tick_params(labelbottom=False)
-            fig.suptitle("Observed and model-fitted distributions", fontsize=14, fontweight="bold")
-            peak = max([float(observed.max()), *[max(values) * 100 for values in curves.values()]])
-            for ax, ploidy in zip(axes, (2, 3, 4)):
-                key = str(ploidy)
-                color = colors[ploidy]
-                ax.stairs(observed, edges, fill=True, color="#c7d1d8", linewidth=0, label="Observed")
-                predicted = curves.get(key)
-                if predicted is not None:
-                    ax.stairs(np.asarray(predicted) * 100, edges, color=color, linewidth=1.5, label="Fitted model")
-                delta = valid_bics[key] - valid_bics[best] if key in valid_bics and best is not None else None
-                title = f"{ploidy}x model   ΔBIC = {delta:,.1f}" if delta is not None else f"{ploidy}x model   ΔBIC = NA"
-                if key == best:
-                    title += "   BEST"
-                if not fits.get(key, {}).get("converged"):
-                    title += "   (not converged)"
-                ax.set_title(title, loc="left", color=color, fontsize=11, pad=9)
-                ax.set_ylim(0, max(peak * 1.15, 1))
-                ax.set_xlim(edges[0], edges[-1])
-                ax.spines[["top", "right"]].set_visible(False)
-            axes[0].legend(handles=[Patch(facecolor="#c7d1d8", label="Observed"),
-                                    Line2D([0], [0], color="#597181", linewidth=1.5, label="Fitted model")],
-                           loc="lower left", bbox_to_anchor=(0, 1.18), ncol=2, frameon=False,
-                           fontsize=9, borderaxespad=0)
-            ticks = [(edges[0], f"{edges[0]:.2f}"), (.25, "1/4"), (1/3, "1/3"), (.40, "0.40"), (.5, "1/2")]
-            ticks = [(x, label) for x, label in ticks if edges[0] <= x <= edges[-1]]
-            # A custom lower bound may coincide with one of the standard tick marks.
-            ticks = list(dict(ticks).items())
-            axes[-1].set_xticks([x for x, _ in ticks], [label for _, label in ticks])
-            axes[-1].set_xlabel("Minor allele fraction")
-            axes[1].set_ylabel("Sites (%)", fontsize=11)
-            for group_index, group in enumerate(groups):
-                matrix_ax = fig.add_subplot(grid[3 + group_index])
-                draw_chromosome_matrix(matrix_ax, group, columns)
-                if group_index == 0:
-                    matrix_title = "Chromosome model support"
-                    if pages > 1:
-                        matrix_title += f" ({page_index + 1}/{pages})"
-                    matrix_ax.set_title(matrix_title, fontsize=11, fontweight="bold", pad=14)
-            if subset:
-                chromosome_matrix_legend(fig)
-            image, paths = save_report_figure(fig, export_dir,
-                "evidence" if page_index == 0 else f"evidence_{page_index + 1:03d}")
-            images.append(image)
-            files.extend(paths)
-    return "".join(images), files
+    edges = np.asarray(profile['edges'], dtype=float)
+    observed = np.asarray(profile['observed'], dtype=float) * 100
+    curves = {k: np.asarray(v, dtype=float) * 100 for k, v in profile['fitted_models'].items()}
+    bics = {k: float(v["bic"]) for k, v in model.get("fits", {}).items() if finite(v.get("bic"))}
+    best = min(bics, key=bics.get) if bics else None
+    colors = {'2': '#587F9B', '3': '#C38E61', '4': '#6D9279'}
+    font = font_manager.FontProperties(fname=font_manager.findfont(
+        font_manager.FontProperties(family=['Arial', 'Liberation Sans', 'DejaVu Sans']))).get_name()
+    settings = {'font.family': font, 'font.size': 9, 'axes.labelsize': 10,
+                'xtick.labelsize': 8.5, 'ytick.labelsize': 8.5,
+                'axes.linewidth': .65, 'xtick.major.width': .65, 'ytick.major.width': .65,
+                'xtick.major.size': 3, 'ytick.major.size': 3,
+                'pdf.fonttype': 42, 'ps.fonttype': 42, 'svg.fonttype': 'none', 'svg.hashsalt': 'MapPloid',
+                'figure.facecolor': 'white', 'axes.facecolor': 'white'}
+    with mpl.rc_context(settings):
+        fig = Figure(figsize=(150 / 25.4, 185 / 25.4), layout='constrained')
+        FigureCanvasAgg(fig)
+        fig.get_layout_engine().set(h_pad=.10, w_pad=.06, hspace=.06)
+        axes = fig.subplots(3, 1, sharex=True, sharey=True)
+        fig.suptitle(sample or 'Observed and model-fitted distributions', fontsize=11, fontweight='bold')
+        peak = max(observed.max(), *[v.max() for v in curves.values()])
+        for i, (ax, key) in enumerate(zip(axes, ('2', '3', '4'))):
+            ax.set_axisbelow(True)
+            ax.grid(True, linestyle=':', linewidth=.5, color='#CDCDCD')
+            ax.stairs(observed, edges, fill=True, facecolor='#D5D5D5', edgecolor='#ADADAD', linewidth=.4)
+            if key in curves:
+                ax.stairs(curves[key], edges, color=colors[key], linewidth=1.35)
+            ax.set_xlim(edges[0], edges[-1])
+            ax.set_ylim(0, max(peak * 1.20, 1))
+            ax.yaxis.set_major_locator(MaxNLocator(nbins=4))
+            ax.set_title('abc'[i], loc='left', fontsize=12, fontweight='bold', pad=8)
+            ax.text(.055, 1.035, f'{key}x model', transform=ax.transAxes,
+                    fontsize=10, va='bottom')
+            delta = bics[key] - bics[best] if key in bics and best is not None else None
+            note = f'ΔBIC = {delta:,.1f}' if delta is not None else 'ΔBIC = NA'
+            if key == best:
+                note += '  ·  Best fit'
+            if not model.get('fits', {}).get(key, {}).get('converged'):
+                note += '  ·  Not converged'
+            ax.set_title(note, loc='right', fontsize=8.5, pad=8)
+            ax.legend(handles=[Patch(facecolor='#D5D5D5', edgecolor='#ADADAD', linewidth=.4, label='Observed'),
+                               Line2D([], [], color=colors[key], linewidth=1.35, label='Fitted model')],
+                      loc='upper left', fontsize=8, frameon=True, fancybox=False,
+                      facecolor='white', edgecolor='#C5C5C5', framealpha=.95,
+                      borderpad=.4, labelspacing=.3, handlelength=1.7)
+        ticks = [edges[0], .25, 1/3, .4, .5]
+        ticks = sorted(set(x for x in ticks if edges[0] <= x <= edges[-1]))
+        labels = {edges[0]: f'{edges[0]:.2f}', .25: '1/4', 1/3: '1/3', .4: '0.40', .5: '1/2'}
+        axes[-1].set_xticks(ticks, [labels[x] for x in ticks])
+        axes[-1].set_xlabel('Minor allele fraction')
+        fig.supylabel('Sites per bin (%)', fontsize=10)
+        return save_report_figure(fig, export_dir, "evidence")
 
 
 def chromosome_rows(stage):
-    """Natural ordering, shared by the standalone and combined matrices."""
+    """Natural reference-sequence ordering for tables and optional legacy plots."""
     def natural_key(row):
         return [(1, int(part)) if part.isdigit() else (0, part.casefold())
                 for part in re.split(r"(\d+)", str(row.get("chrom", "")))]
@@ -329,14 +316,33 @@ def save_report_figure(fig, export_dir, stem):
         for fmt in ("pdf", "png"):
             path = destination / f"{stem}.{fmt}"
             temporary = path.with_name(path.name + ".tmp")
-            fig.savefig(temporary, format=fmt, dpi=300,
+            fig.savefig(temporary, format=fmt, dpi=600,
                         metadata={"CreationDate": None} if fmt == "pdf" else None)
             temporary.replace(path)
             files.append(path)
     return content[content.index("<svg"):], files
 
 
-def write_sample_report(root, record, export_figures=False):
+CHROMOSOME_FIELDS = ("sample", "chrom", "sites", "best_model", "best_hypothesis",
+                     "delta_bic", "bic_2x", "bic_3x", "bic_4x", "status")
+
+
+def write_chromosome_table(root, record):
+    stage = record.get("stages", [])[-1] if record.get("stages") else {}
+    rows = chromosome_rows(stage) if record["result"]["status"] != "FAILED" else []
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=CHROMOSOME_FIELDS, delimiter="\t", lineterminator="\n")
+    writer.writeheader()
+    for row in rows:
+        values = {key: row.get(key, "NA") for key in CHROMOSOME_FIELDS}
+        values["sample"] = record["result"]["sample"]
+        writer.writerow(values)
+    path = Path(root) / "chromosome_support.tsv"
+    atomic_text(path, buffer.getvalue())
+    return path
+
+
+def write_sample_report(root, record, export_figures=True):
     root = Path(root)
     row = record["result"]
     stage = record.get("stages", [{}])[-1] if record.get("stages") else {}
@@ -355,14 +361,14 @@ def write_sample_report(root, record, export_figures=False):
     if record.get("state") == "INTERRUPTED":
         body += '<p>Run interrupted. Rerun the same command to resume.</p>'
     if state in ("UNCERTAIN", "FAILED"):
-        body += '<p>See <a href="details/run.json">details/run.json</a> for the reason.</p>'
+        body += f'<p>{esc(record.get("error") or row.get("reason", ""))}. See <a href="run.log">run.log</a> for details.</p>'
     body += '</section>'
     if state != "FAILED":
         body += '<section><h2>Decision requirements and supporting diagnostics</h2>'
         combined = [[*gate, "Requirement"] for gate in gates]
         combined += [[*diagnostic, "Diagnostic"] for diagnostic in diagnostic_rows]
         body += table(["Item", "Observed", "Criterion or context", "Result", "Role"], combined) + '</section>'
-        svg, files = evidence_figure(stage, root / "figures" if export_figures else None)
+        svg, files = evidence_figure(stage, root, sample=row["sample"])
         if svg:
             body += '<section>' + svg + '</section>'
     else:
@@ -370,14 +376,16 @@ def write_sample_report(root, record, export_figures=False):
     technical = [code for code in reasons + warnings if code != "A_AT_UPPER_BOUNDARY"]
     body += '<section><details><summary>Detailed diagnostics</summary>'
     body += ''.join(f'<p><code>{esc(c)}</code>: {esc(MESSAGES.get(c, c))}</p>' for c in technical) or '<p>No additional displayed warnings.</p>'
-    chromosomes = stage.get("chromosomes", [])
+    chromosomes = chromosome_rows(stage) if state != "FAILED" else []
     if chromosomes:
         body += '<h3>Reference-sequence fits</h3>' + table(["Sequence", "SNPs", "Candidate", "Delta BIC", "Status"],
             [[c.get("chrom"), c.get("sites"), c.get("best_hypothesis"), c.get("delta_bic"), c.get("status")] for c in chromosomes])
     body += '</details></section>'
-    body += f'<footer>Output schema {OUTPUT_SCHEMA} · <a href="result.tsv">Result table</a> · <a href="details/run.json">Run record</a> · <a href="details/run.log">Run log</a>'
+    body += f'<footer>Output schema {OUTPUT_SCHEMA} · <a href="result.tsv">Result table</a> · <a href="run.log">Run log</a> · <a href="chromosome_support.tsv">Chromosome support</a>'
     if (root / "regions.bed").exists():
         body += ' · <a href="regions.bed">Analysis regions</a>'
+    if files:
+        body += ' · <a href="evidence.pdf">Evidence PDF</a> · <a href="evidence.png">Evidence PNG</a>'
     body += '</footer>'
     p = root / "report.html"
     atomic_text(p, page(f'MapPloid — {row["sample"]}', body))
@@ -401,7 +409,7 @@ def write_batch_report(root, rows, total, state, version):
         for x in [r["predicted_ploidy"], r["status"], num(r["selected_sites"], 0), num(r["delta_bic"])]:
             body += f'<td>{esc(x)}</td>'
         body += '</tr>'
-    body += '</tbody></table></div></section><footer><a href="result.tsv">Download result table</a> · <a href="details/run.json">Run record</a>. Ploidy distributions are predictions, not accuracy estimates.</footer>'
+    body += '</tbody></table></div></section><footer><a href="result.tsv">Download result table</a> · <a href="run.log">Run log</a>. Ploidy distributions are predictions, not accuracy estimates.</footer>'
     body += """<script>
 const q=document.getElementById('search'),s=document.getElementById('status');
 function filter(){for(const r of document.querySelectorAll('#samples tbody tr')){

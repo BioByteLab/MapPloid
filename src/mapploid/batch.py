@@ -6,14 +6,14 @@ import multiprocessing
 from contextlib import nullcontext
 import traceback
 import csv
-import json
 import re
 import sys
 
 from . import __version__
-from .pipeline import (CallConfig, atomic_json, call, check_signature, identity,
-                       load_assets, output_lock, sha256, write_table)
-from .ploidy_model import DEFAULT_MAX_SITES, DEFAULT_MIN_SITES, PloidyModelConfig
+from .pipeline import (CallConfig, atomic_json, call, identity,
+                       load_assets, output_lock, sha256, write_table, run_cache,
+                       verify_completion, completion_record)
+from .ploidy_model import DEFAULT_MAX_SITES, DEFAULT_MIN_SITES
 
 from .reporting import RESULT_FIELDS
 FIELDS = (*RESULT_FIELDS, 'result_file')
@@ -73,7 +73,7 @@ def _call_sample(task):
 
 def call_batch(bam_list, assets, output_dir, *, threads=4, **filters):
     """Continue after sample errors, with live compact tables and offline reports."""
-    from .pipeline import run_request, verify_checksums, output_checksums
+    from .pipeline import run_request
     from .reporting import OUTPUT_SCHEMA, clean_json, write_batch_report
     if threads < 1:
         raise ValueError("threads must be positive")
@@ -90,25 +90,27 @@ def call_batch(bam_list, assets, output_dir, *, threads=4, **filters):
                    filters=template.count_filters(), samtools=template.samtools_executable,
                    min_depth_inclusive=False,
                    model_site_limits=dict(min_sites=DEFAULT_MIN_SITES, max_sites=DEFAULT_MAX_SITES),
-                   output_options=dict(keep_details=template.keep_details, export_figures=template.export_figures),
+                   output_options=dict(keep_details=template.keep_details, figure_formats=["pdf", "png"]),
                    samples=[dict(sample=x["sample"], bam=str(x["bam"])) for x in entries])
-    if template.export_figures:
-        request["output_options"]["figure_formats"] = ["pdf", "png"]
     summary, rows, failed = root / "result.tsv", [], 0
     with output_lock(root):
+        work = run_cache(root)
         run_request(root, request)
-        complete = root / ".mapploid.complete.json"
+        verify_completion(root, work)
+        complete = work / "complete.json"
         if complete.exists():
-            verify_checksums(root, json.loads(complete.read_text())["sha256"])
             complete.unlink()
         record = dict(version=__version__, output_schema=OUTPUT_SCHEMA, request=request,
                       state="RUNNING", total=len(entries), completed=0, failed=0)
-        atomic_json(root / "details/run.json", record)
-        log_path = root / "details/run.log"
+        atomic_json(work / "run.json", record)
+        log_path = root / "run.log"
+        with log_path.open("a", encoding="utf-8") as log:
+            log.write(f"MapPloid {__version__}: starting/resuming batch\nRun cache: {work}\n")
+            log.write(f"Requested settings: {request}\n")
 
         def update(state):
             record.update(state=state, completed=len(rows), failed=failed, results=rows)
-            atomic_json(root / "details/run.json", clean_json(record))
+            atomic_json(work / "run.json", clean_json(record))
             if rows:
                 write_table(summary, [{k: row[k] for k in FIELDS} for row in rows])
             write_batch_report(root, rows, len(entries), state, __version__)
@@ -138,10 +140,8 @@ def call_batch(bam_list, assets, output_dir, *, threads=4, **filters):
             update(state)
             # Only all-success batches get a final reuse checksum marker; failed samples are retryable.
             if not failed:
-                artifacts = [summary, root / "report.html", root / "details/run.json", log_path]
-                hashes = output_checksums(root, artifacts)
-                verify_checksums(root, hashes)
-                atomic_json(complete, dict(version=__version__, output_schema=OUTPUT_SCHEMA, sha256=hashes))
+                artifacts = [summary, root / "report.html", log_path]
+                atomic_json(complete, completion_record(root, work, artifacts))
         except BaseException as exc:
             record["error"] = str(exc)
             update("INTERRUPTED" if isinstance(exc, KeyboardInterrupt) else "FAILED")

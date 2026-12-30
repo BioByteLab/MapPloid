@@ -13,7 +13,7 @@ import pysam
 from mapploid import __version__
 from mapploid.cli import main
 import mapploid.batch as batch
-from mapploid.pipeline import PrepareConfig, prepare, load_assets
+from mapploid.pipeline import PrepareConfig, prepare, load_assets, run_cache
 
 
 class BamListTests(unittest.TestCase):
@@ -85,16 +85,16 @@ class BatchIntegrationTests(unittest.TestCase):
         with redirect_stdout(StringIO()),redirect_stderr(StringIO()):self.assertEqual(main(self.command()+['--threads','2']),1)
         rows=self.rows();self.assertEqual([x['sample'] for x in rows],['alpha','missing','beta'])
         self.assertEqual([x['status'] for x in rows],['UNCERTAIN','FAILED','UNCERTAIN'])
-        self.assertEqual(json.loads((self.output/'samples/alpha/details/run.json').read_text())['result']['reason'],'NO_COVERAGE')
-        self.assertTrue(json.loads((self.output/'samples/missing/details/run.json').read_text())['result']['reason'])
+        self.assertEqual(json.loads((run_cache(self.output/'samples/alpha')/'run.json').read_text())['result']['reason'],'NO_COVERAGE')
+        self.assertTrue(json.loads((run_cache(self.output/'samples/missing')/'run.json').read_text())['result']['reason'])
         for row in (rows[0],rows[2]):self.assertTrue((self.output/row['result_file']).is_file())
         alpha=self.output/'samples/alpha/result.tsv';stamp=alpha.stat().st_mtime_ns
         self.bam('missing')
         with redirect_stdout(StringIO()),redirect_stderr(StringIO()):self.assertEqual(main(self.command()),0)
         self.assertEqual(alpha.stat().st_mtime_ns,stamp)
         self.assertEqual([x['status'] for x in self.rows()],['UNCERTAIN']*3)
-        self.assertEqual(json.loads((self.output/'details/run.json').read_text())['state'],'COMPLETE')
-        self.assertEqual(json.loads((self.output/'samples/alpha/details/run.json').read_text())['request']['model_site_limits'],dict(min_sites=25000,max_sites=100000))
+        self.assertEqual(json.loads((run_cache(self.output)/'run.json').read_text())['state'],'COMPLETE')
+        self.assertEqual(json.loads((run_cache(self.output/'samples/alpha')/'run.json').read_text())['request']['model_site_limits'],dict(min_sites=25000,max_sites=100000))
         with (self.output/'samples/alpha/result.tsv').open() as handle:single=next(csv.DictReader(handle,delimiter='\t'))
         for key,value in single.items():self.assertEqual(self.rows()[0][key],value)
 
@@ -107,7 +107,7 @@ class BatchIntegrationTests(unittest.TestCase):
         with patch.object(batch,'call',side_effect=interrupted),redirect_stdout(StringIO()),redirect_stderr(StringIO()):
             self.assertEqual(main(self.command()+['-t','1']),130)
         self.assertEqual(len(self.rows()),1)
-        self.assertEqual(json.loads((self.output/'details/run.json').read_text())['state'],'INTERRUPTED')
+        self.assertEqual(json.loads((run_cache(self.output)/'run.json').read_text())['state'],'INTERRUPTED')
         alpha=self.output/'samples/alpha/result.tsv';stamp=alpha.stat().st_mtime_ns
         with redirect_stdout(StringIO()),redirect_stderr(StringIO()):self.assertEqual(main(self.command()),0)
         self.assertEqual(alpha.stat().st_mtime_ns,stamp)
@@ -156,4 +156,4 @@ class BatchIntegrationTests(unittest.TestCase):
         self.assertEqual([x['status'] for x in rows],['CALLED','UNCERTAIN'])
         self.assertEqual(rows[0]['predicted_ploidy'],'3x')
         self.assertGreaterEqual(int(rows[0]['selected_sites']),25000)
-        self.assertEqual(json.loads((self.output/'samples/empty/details/run.json').read_text())['result']['reason'],'NO_COVERAGE')
+        self.assertEqual(json.loads((run_cache(self.output/'samples/empty')/'run.json').read_text())['result']['reason'],'NO_COVERAGE')

@@ -23,8 +23,9 @@ After running the example, open these local files under `examples/quickstart/`:
 
 - Example report (`output/result/report.html`): ploidy result and observed and model-fitted distributions.
 - Main result table (`output/result/result.tsv`): six columns for downstream analysis.
-- PDF (`output/result/figures/evidence.pdf`) / PNG (`output/result/figures/evidence.png`): exported figure; the PNG is 300 dpi.
-- Detailed record (`output/result/details/run.json`): settings, diagnostic reasons and warnings.
+- PDF (`output/result/evidence.pdf`) / PNG (`output/result/evidence.png`): exported figure; the PNG is 600 dpi.
+- Log (`output/result/run.log`): settings, diagnostic reasons and warnings.
+- Chromosome table (`output/result/chromosome_support.tsv`): per-sequence support and BIC values.
 
 Repeating the same command reuses completed results. Choose a new directory to run the full calculation again:
 
@@ -57,11 +58,11 @@ This step runs GenMap to calculate mappability and create analysis regions. Runt
 ### Step 3: analyze one sample
 
 ```bash
-python mapploid call --bam sample.sorted.bam --assets reference_assets --out sample_result --export-figures
+python mapploid call --bam sample.sorted.bam --assets reference_assets --out sample_result
 ```
 
 Open `sample_result/report.html` or read `sample_result/result.tsv`.
-`--export-figures` also creates `figures/evidence.pdf` and `figures/evidence.png`.
+Fitted data automatically produces `evidence.pdf` and `evidence.png`.
 
 | Key field | Interpretation |
 |---|---|
@@ -70,7 +71,7 @@ Open `sample_result/report.html` or read `sample_result/result.tsv`.
 | selected_sites | SNPs actually used in fitting |
 | delta_bic | Second-best BIC minus best BIC; larger values mean stronger separation, not accuracy |
 
-Reasons and warnings are in `details/run.json`; execution errors are in `details/run.log`. Use a new output directory when inputs or settings change. Rerun the same command to resume after interruption. Default outputs are compact; add `--keep-details` to retain intermediate tables.
+Reasons, warnings and execution errors are in `run.log` and the HTML report. Use a new output directory when inputs or settings change. Rerun the same command to resume after interruption. Default outputs are compact; add `--keep-details` to retain intermediate tables in the external cache (see the CLI reference).
 
 ### Multiple samples: reuse the reference and provide a BAM list
 
@@ -82,7 +83,7 @@ Create `bams.txt` with one BAM path per line, for example:
 ```
 
 ```bash
-python mapploid call --bam-list bams.txt --assets reference_assets --out batch_results --export-figures
+python mapploid call --bam-list bams.txt --assets reference_assets --out batch_results
 ```
 
 Samples must share the reference and have distinct BAM filenames. Relative paths resolve from the list file's directory.

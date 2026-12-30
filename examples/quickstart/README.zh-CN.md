@@ -23,8 +23,9 @@ python examples/quickstart/run.py
 
 - 打开样例报告 (`output/result/report.html`)：查看倍性结果和观测与理论拟合分布图。
 - 主结果表 (`output/result/result.tsv`)：六列，可直接用于后续分析。
-- PDF (`output/result/figures/evidence.pdf`) / PNG (`output/result/figures/evidence.png`)：可导出的图，PNG 为 300 dpi。
-- 详细记录 (`output/result/details/run.json`)：参数、诊断原因和警告。
+- PDF (`output/result/evidence.pdf`) / PNG (`output/result/evidence.png`)：可导出的图，PNG 为 600 dpi。
+- 日志 (`output/result/run.log`)：参数、诊断原因和警告。
+- 染色体表 (`output/result/chromosome_support.tsv`)：各序列的支持情况及 BIC。
 
 重复运行同一命令会复用结果。重新计算需指定新的目录：
 
@@ -58,11 +59,11 @@ python mapploid prepare --reference genome.fa --kmer 100 --threads 8 --out refer
 ### 第三步：分析一个样本
 
 ```bash
-python mapploid call --bam sample.sorted.bam --assets reference_assets --out sample_result --export-figures
+python mapploid call --bam sample.sorted.bam --assets reference_assets --out sample_result
 ```
 
 打开 `sample_result/report.html`，或读取 `sample_result/result.tsv`。
-`--export-figures` 额外生成 `figures/evidence.pdf` 和 `figures/evidence.png`。
+有拟合数据时默认生成 `evidence.pdf` 和 `evidence.png`。
 
 | 关键字段 | 解释 |
 |---|---|
@@ -71,7 +72,7 @@ python mapploid call --bam sample.sorted.bam --assets reference_assets --out sam
 | selected_sites | 实际拟合的 SNP 数 |
 | delta_bic | 最优与次优模型的 BIC 差，越大表示区分越明显；不等同于准确率 |
 
-原因和警告见 `details/run.json`，运行错误见 `details/run.log`。更换输入或参数请使用新输出目录；同一命令可用于中断后的续跑。默认保留精简结果，需要中间表时添加 `--keep-details`。
+原因、警告及运行错误见 `run.log` 和 HTML 报告。更换输入或参数请使用新输出目录；同一命令可用于中断后的续跑。默认保留精简结果，需要在独立缓存中保留中间表时添加 `--keep-details`，缓存配置见命令行参考。
 
 ### 多个样本：复用参考，改用 BAM 列表
 
@@ -83,7 +84,7 @@ python mapploid call --bam sample.sorted.bam --assets reference_assets --out sam
 ```
 
 ```bash
-python mapploid call --bam-list bams.txt --assets reference_assets --out batch_results --export-figures
+python mapploid call --bam-list bams.txt --assets reference_assets --out batch_results
 ```
 
 样本应使用同一参考，且 BAM 文件名不能重复。相对路径以列表文件所在目录为基准。

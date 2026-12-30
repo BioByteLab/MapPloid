@@ -9,12 +9,12 @@ import pysam
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from mapploid.pipeline import PrepareConfig, prepare
+from mapploid.pipeline import PrepareConfig, prepare, run_cache
 from mapploid.cli import main
 
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=ROOT / "validation" / "demo_schema4")
+    parser.add_argument("--out", type=Path, default=ROOT / "validation" / "demo_schema5")
     root = parser.parse_args().out.resolve()
     root.mkdir(parents=True, exist_ok=True)
     sys.path.insert(0, str(ROOT / "examples/quickstart"))
@@ -33,17 +33,21 @@ def run():
     if not listing.exists():
         listing.write_text("synthetic_3x.bam\nempty.bam\nmissing.bam\n")
     output = root / "batch"
-    args = ["call", "--bam-list", str(listing), "--assets", str(assets), "--out", str(output), "--export-figures"]
+    args = ["call", "--bam-list", str(listing), "--assets", str(assets), "--out", str(output)]
     assert main(args) == 1  # One intentionally missing BAM; other samples continue.
     rows = list(csv.DictReader((output / "result.tsv").open(), delimiter="\t"))
     assert [r["status"] for r in rows] == ["CALLED", "UNCERTAIN", "FAILED"], rows
     assert rows[0]["predicted_ploidy"] == "3x"
     sample = output / "samples/synthetic_3x"
-    assert sorted(p.name for p in (sample / "details").iterdir()) == ["run.json", "run.log"]
-    record = json.loads((sample / "details/run.json").read_text())
+    assert sorted(p.name for p in sample.iterdir()) == sorted([
+        "run.log", "evidence.pdf", "evidence.png", "regions.bed", "report.html", "result.tsv", "chromosome_support.tsv"])
+    assert sorted(p.name for p in output.iterdir()) == ["report.html", "result.tsv", "run.log", "samples"]
+    assert not any(p.suffix in (".json", ".lock") or p.name in ("details", "figures") for p in output.rglob("*"))
+    assert not list(run_cache(sample).glob("stage_*"))
+    record = json.loads((run_cache(sample) / "run.json").read_text())
     assert list(record["result"]) == ["sample", "predicted_ploidy", "status", "selected_sites",
                                       "delta_bic", "analyzed_region_mb", "reason", "warnings"]
-    assert record["output_schema"] == 4
+    assert record["output_schema"] == 5
     profile = record["stages"][-1]["model"]["frequency_profile"]
     assert abs(sum(profile["observed"]) - 1) < 1e-10
     assert set(profile["fitted_models"]) == {"2", "3", "4"}
@@ -56,12 +60,12 @@ def run():
         with (output / row["result_file"]).open() as handle:
             assert next(csv.reader(handle, delimiter="\t")) == fields
     report = (sample / "report.html").read_text()
-    assert "Output schema 4" in report
+    assert "Output schema 5" in report
     assert "Decision requirements and supporting diagnostics" in report
     assert report.count("<td>Requirement</td>") == 3
     assert report.count("<td>Diagnostic</td>") == 2
     assert "Valid replicates" not in report and "JS divergence" not in report
-    assert report.count("Observed and model-fitted distributions") == 1
+    assert report.count("Best fit") == 1
     assert "<h2>Observed and model-fitted distributions</h2>" not in report
     assert "<th>Result</th><th>Role</th>" in report
     assert "<th>Sample</th><th>Ploidy</th><th>Status</th>" in report
@@ -70,25 +74,37 @@ def run():
                     "The lower matrix shows", "A_AT_UPPER_BOUNDARY",
                     "Inputs and analysis settings", "Actual site filters", "Input notices"):
         assert removed not in report
-    assert "Chromosome model support" in report
+    assert "Chromosome model support" not in report
     assert report.count("<svg") == 1
     model_result = record["stages"][-1]["model"]["result"]
     assert "bootstrap_valid" in model_result and "bootstrap_planned" in model_result
     assert "fit_js_divergence" not in model_result and "bootstrap_support_valid" not in model_result
     svg = report[report.index("<svg"):report.index("</svg>") + len("</svg>")]
     assert all(f"{p}x model" in svg for p in (2, 3, 4))
-    assert svg.count("BEST") == 1
+    assert svg.count("Best fit") == 1
     assert "Relative BIC" not in svg
     for fmt in ("pdf", "png"):
-        assert (sample / "figures" / f"evidence.{fmt}").is_file()
-    assert not (sample / "figures/evidence.svg").exists()
+        assert (sample / f"evidence.{fmt}").is_file()
+    assert not (sample / "evidence.svg").exists()
     from PIL import Image
-    with Image.open(sample / "figures/evidence.png") as image:
-        assert image.format == "PNG" and image.size == (1860, 2736)
-        assert abs(image.info["dpi"][0] - 300) < 1
+    with Image.open(sample / "evidence.png") as image:
+        assert image.format == "PNG" and image.size == (3543, 4370)
+        assert abs(image.info["dpi"][0] - 600) < 1
         image.verify()
-    tracked = [sample / "result.tsv", sample / "report.html", sample / "details/run.json",
-               sample / "figures/evidence.pdf", sample / "figures/evidence.png"]
+    chromosome_rows = list(csv.DictReader((sample / "chromosome_support.tsv").open(), delimiter="\t"))
+    assert len(chromosome_rows) == len(record["stages"][-1]["chromosomes"])
+    assert {r["chrom"] for r in chromosome_rows} == {r["chrom"] for r in record["stages"][-1]["chromosomes"]}
+    from html.parser import HTMLParser
+    class Links(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag == "a":
+                href = dict(attrs).get("href", "")
+                if href and not href.startswith(("#", "http")):
+                    assert (self.directory / href).is_file(), (self.directory, href)
+    for html in output.rglob("report.html"):
+        parser = Links(); parser.directory = html.parent; parser.feed(html.read_text())
+    tracked = [sample / "result.tsv", sample / "report.html", run_cache(sample) / "run.json",
+               sample / "evidence.pdf", sample / "evidence.png"]
     stamps = {p: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest()) for p in tracked}
     assert main(args) == 1
     assert stamps == {p: (p.stat().st_mtime_ns, hashlib.sha256(p.read_bytes()).hexdigest()) for p in tracked}
@@ -100,7 +116,7 @@ def run():
         "batch_report": str(output / "report.html"), "tests": [
             "3x call", "UNCERTAIN no coverage", "FAILED missing input", "batch continuation",
             "six sample columns and seven batch columns", "compact cleanup", "normalized fitting profile",
-            "Combined distribution and chromosome matrix exported as PDF and 300-dpi PNG", "completed reuse without rewriting", "no empty charts"
+            "Three model panels exported as PDF and 600-dpi PNG; chromosome support TSV", "completed reuse without rewriting", "no empty charts"
         ]}, indent=2) + "\n")
     print("Output smoke check passed:", output / "report.html")
 

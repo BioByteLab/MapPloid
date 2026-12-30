@@ -4,7 +4,7 @@
 
 [Main documentation](../README.md) · [Command-line reference](CLI.md)
 
-The result report is `report.html`. Read `result.tsv` for downstream analysis and `details/run.json` for complete diagnostic values.
+The result report is `report.html`. Read `result.tsv` and `chromosome_support.tsv` for downstream analysis and `run.log` for settings and diagnostic values.
 
 The report starts with a six-column table: `Sample`, `Ploidy`, `Status`, `Analyzed region (Mb)`, `Available qualifying SNPs` and `Fitting SNPs`. The sample name and result appear in this table.
 
@@ -14,7 +14,7 @@ The report starts with a six-column table: `Sample`, `Ploidy`, `Status`, `Analyz
 |---|---|
 | CALLED | The three decision requirements passed; the reported ploidy is 2x, 3x or 4x |
 | UNCERTAIN | No definitive call; any displayed best candidate remains a candidate |
-| FAILED | Runtime failure; inspect `details/run.log` and the reason in `details/run.json` |
+| FAILED | Runtime failure; inspect `run.log` and the reason in the report |
 | Best candidate | Model with the best available BIC; not necessarily a definitive call |
 | Analyzed region (Mb) | Final region size, not genome size |
 | Available qualifying SNPs | Available sites that passed site filtering |
@@ -22,7 +22,7 @@ The report starts with a six-column table: `Sample`, `Ploidy`, `Status`, `Analyz
 | Not calculated / NOT_CALCULATED | The metric was not calculated; do not interpret it as zero |
 | Not assessable | Insufficient evidence to evaluate the metric, such as no informative chromosomes |
 
-The main TSV contains `sample`, `predicted_ploidy`, `status`, `selected_sites`, `delta_bic` and `analyzed_region_mb`. The batch TSV adds `result_file`. Reasons and warnings are under `result` in the sample's `details/run.json`.
+The main TSV contains `sample`, `predicted_ploidy`, `status`, `selected_sites`, `delta_bic` and `analyzed_region_mb`. The batch TSV adds `result_file`. Reasons and warnings are in the sample's `run.log` and report diagnostics.
 
 ## Decision requirements and supporting diagnostics
 
@@ -48,41 +48,37 @@ Convergence means optimization reached its stopping criterion, and minimum BIC i
 
 ## Observed and model-fitted distributions
 
-Each row shows one candidate (2x, 3x, 4x) using the same fitting SNPs, bins and axis scales. Each figure retains one overall title, “Observed and model-fitted distributions”, along with model panel titles and the chromosome matrix title. The duplicate HTML section heading and explanatory captions are omitted. Interpretations are provided here.
+The figure contains only the 2x, 3x and 4x model-fit panels, with the same fitting SNPs, bins and axis scales. The sample name is the title; panels are labeled a, b and c. White backgrounds, thin boxed axes and light dotted grids accompany gray observations and blue/orange/green fitted lines.
 
 | Plot label | Meaning |
 |---|---|
 | Observed | Gray observed distribution |
 | Fitted model | Colored fitted distribution |
 | Minor allele fraction | Minor allele count divided by the sum of the two leading allele counts |
-| Sites (%) | Percentage of fitting sites in each bin |
-| ΔBIC | This model's BIC minus the best model's BIC; the best model has zero |
-| BEST | Best candidate among fitted models; not an independent declaration of a successful call |
-| not converged | The corresponding model did not converge |
+| Sites per bin (%) | Percentage of fitting sites in each bin |
+| ΔBIC | This model's BIC minus the smallest model BIC; the best model has zero |
+| Best fit | Fitted model with the smallest BIC |
+| Not converged | The corresponding model did not converge |
 
-Figure ΔBIC values differ from the single TSV `delta_bic`, which compares the best two models. Model curves use each model's fitted parameters, observed depth distribution and the likelihood's discrete truncation; no smoothing is applied. `--export-figures` exports PDF and 300-dpi PNG. No standalone SVG is exported; offline HTML embeds vector markup internally. With no usable model evidence, no empty figure is generated.
+Figure ΔBIC differs from TSV `delta_bic`, which compares the best two models. Curves use the fitted parameters, observed depth distribution and likelihood's discrete truncation without smoothing.
+Vector `evidence.pdf` and 600-dpi `evidence.png` (150 × 185 mm) are exported in the sample directory automatically. Offline HTML embeds the same figure as vector markup; no standalone SVG is written.
+No empty figure is generated without fitted data. `--export-figures` remains accepted for compatibility and is unnecessary.
 
-## Chromosome model support
+## Chromosome support table
 
-`Chromosome model support` is a matrix below the three distribution panels in the same figure. Columns are reference sequences in natural order (chr1, chr2, …, chr10); rows are 2x, 3x and 4x. Model colors match the distributions above. Fitting SNP counts, ΔBIC and individual statuses remain in the report's **Detailed diagnostics → Reference-sequence fits** table.
+`chromosome_support.tsv` has one row per reference sequence in natural order (chr1, chr2, …, chr10). The HTML **Detailed diagnostics → Reference-sequence fits** table shows a summary; there is no chromosome matrix in the report figure.
 
-| Cell / status | Meaning |
+| Column | Meaning |
 |---|---|
-| Filled / Supported | Meets chromosome diagnostic requirements and supports the model in that row |
-| Hatched / Low separation | Shows the minimum-BIC candidate, but separation is insufficient; does not vote in chromosome consistency |
-| Gray column / NA | Too few fitting SNPs, models not all converged, or non-finite BIC; no resolved support |
+| sample | Sample name |
+| chrom | Chromosome or reference-sequence name |
+| sites | Fitting SNP count |
+| best_model / best_hypothesis | Minimum-BIC model and its 2x, 3x or 4x label |
+| delta_bic | Second-best BIC minus best BIC |
+| bic_2x / bic_3x / bic_4x | BIC for each of the three models |
+| status | PASS, LOW_DELTA_BIC, TOO_FEW_SITES or UNRESOLVED |
 
-Default chromosome diagnostic requirements are at least 200 fitting SNPs, all three models converged with finite BIC, and second-best minus best BIC at least 10. Only sequences containing fitting SNPs in the final stage are shown; omitted sequences are not assessed. This diagnostic does not change the global call or independently confirm chromosomal aneuploidy.
-
-HTML embeds the combined figure automatically. `--export-figures` writes `figures/evidence.pdf` and `figures/evidence.png` (300 dpi). Each matrix block contains up to 12 sequences and each page up to 24. Additional pages repeat the distribution panels and use `evidence_002`, `evidence_003`, etc.; no sequences are truncated. Long names wrap automatically.
-
-Previously completed outputs are reused without rewriting their reports. To export the combined figure from an existing result, run from the version directory:
-
-```bash
-python scripts/export_chromosome_support.py --run-json sample_result/details/run.json --out combined_figures --combined
-```
-
-Omit `--combined` to export only the support matrix as `chromosome_support.pdf/png` (or `chromosome_support_001`, `_002`, etc. for multiple pages). The output directory must be new or empty. The script reads a sample record without recounting, refitting or modifying the original report and completion marker.
+Only sequences containing fitting SNPs in the final stage are included; no list is truncated. Unavailable chromosome data produces a header-only TSV. Missing numeric values are `NA`.
 
 ## Reasons and warnings
 
@@ -112,10 +108,10 @@ Omit `--combined` to export only the support matrix as `chromosome_support.pdf/p
 | TOO_FEW_BLOCKS | Fewer than five occupied 5 Mb blocks for resampling |
 | RHO_AT_BOUNDARY | Fitted dispersion is near an allowed boundary |
 | A_AT_BOUNDARY | Tetraploid outer-peak weight is near its lower bound |
-| A_AT_UPPER_BOUNDARY | Tetraploid central-peak weight is near zero; retained in the run record but omitted from HTML |
+| A_AT_UPPER_BOUNDARY | Tetraploid central-peak weight is near zero; retained in the log but omitted from HTML |
 | MODEL_ASSUMPTION_SENSITIVE | Relaxing the tetraploid outer-peak constraint changes the best candidate |
 
-The report omits the input and analysis settings section. Input paths, requested and actual filters, and input notices remain accessible through the footer links to the run record or log. If no other messages remain after display filtering, the report says `No additional displayed warnings.`
+The report omits the input and analysis settings section. Input paths, requested and actual filters, and input notices remain accessible in the log linked from the footer. If no other messages remain after display filtering, the report says `No additional displayed warnings.`
 
 ## Detailed sections and batch overview
 
@@ -123,7 +119,7 @@ The report omits the input and analysis settings section. Input paths, requested
 |---|---|
 | Detailed diagnostics | Reasons and warnings, plus per-reference-sequence fits when available |
 | Reference-sequence fits | Sequence, SNP count, candidate, delta BIC and status |
-| Result table / Run record / Run log / Analysis regions | Links to TSV, detailed JSON, execution log and BED regions |
+| Result table / Run log / Chromosome support / Analysis regions | Links to result TSV, execution log, chromosome TSV and BED regions |
 | Sample overview | Batch progress, status counts and called ploidy counts |
 | Search sample / All statuses | Search sample names and filter by status |
 
@@ -131,13 +127,10 @@ Batch counts describe predictions, not accuracy. Click a sample name to open its
 
 ## Run records and compatibility
 
-The main fit uses 25,000–100,000 SNPs. Above the maximum, deterministic sampling
-allocates quotas proportional to chromosome site counts. Analyzed region size
-is reported in Mb. Output schema is 4; old result directories must not be reused. Existing reference assets remain usable with `call --assets`.
+The main fit uses 25,000–100,000 SNPs. Above the maximum, deterministic sampling allocates quotas proportional to chromosome site counts. Analyzed region size is reported in Mb.
+Version remains 0.10.5; output schema is 5. Keep older results and use new output directories. Existing reference assets, including `assets.json`, remain usable.
 
-`details/run.json` records input identities, requested and actual settings,
-random seed, stage summaries, model fits, diagnostics and plot data.
-BAM identity uses its path, size and modification time; indexes and the asset
-manifest also have SHA256 checksums. This is not a full BAM checksum.
-`details/run.log` records execution messages and exception details. A hidden
-completion marker and directory lock support verification and resuming.
+`run.log` records input identities, requested and actual settings, random seed, stage summaries, fits, diagnostics, execution messages and exception details.
+Internal run records (including plotting data), completion checksums and checkpoints are kept in an external cache whose path is logged. BAM identity uses path, size and modification time; indexes and the asset manifest additionally use SHA256 checksums. This is not a full BAM checksum.
+The default cache is `${XDG_CACHE_HOME:-~/.cache}/mapploid`; `MAPPLOID_CACHE_DIR` selects a location outside the output directory. Stage intermediates are cleaned after verified completion unless `--keep-details` is used.
+Sample outputs contain no JSON, lock files, `details/` or `figures/` and remain readable when copied. Missing cache or moved output requires a new output directory for recomputation; see the command-line reference.

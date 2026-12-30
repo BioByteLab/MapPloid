@@ -54,8 +54,8 @@ python mapploid call --bam-list bams.txt --assets reference_assets --out batch_r
 | --assets DIR | 必填 | `prepare --out` 创建的目录 |
 | --out DIR | 必填 | 单样本输出目录或批量汇总目录 |
 | --sample NAME | 去掉 `.bam` 后缀的 BAM 文件名 | 单样本名称，不能与 `--bam-list` 一起使用 |
-| --keep-details | 默认关闭 | 完成后保留阶段表及中间位点数据 |
-| --export-figures | 默认关闭 | 有相应证据时，将分布拟合图及下方染色体支持矩阵合并导出为 evidence.pdf/png（PDF 和 300 dpi PNG） |
+| --keep-details | 默认关闭 | 正常完成后在独立缓存目录中保留阶段表及中间位点数据 |
+| --export-figures | 兼容旧命令 | 有拟合数据时已默认导出 evidence.pdf 和 evidence.png（600 dpi）；无需指定 |
 
 BAM 列表忽略空行和以 `#` 开头的行，相对路径以列表文件所在目录为基准。
 BAM 文件名必须不同，且样本使用同一参考。批量单样本结果位于 `samples/SAMPLE/`，批量 TSV 增加 `result_file` 列。
@@ -100,4 +100,11 @@ python examples/quickstart/run.py --out /tmp/mapploid_demo_new
 相同命令可继续中断任务或复用校验通过的结果。
 输入、参数、输出选项或软件版本改变时，需要新输出目录。
 失败或中断的样本保留检查点；缺失 BAM 时，补齐文件后重复执行相同批量命令即可。
-执行详情见 `details/run.log`，结构化原因和警告见 `details/run.json`，解释见 [报告阅读指南](REPORT_GUIDE.zh-CN.md)。
+执行参数、诊断和错误见 `run.log`，原因和警告也显示于 `report.html`，解释见 [报告阅读指南](REPORT_GUIDE.zh-CN.md)。
+
+输出 schema 为 5，旧版结果目录不自动改写，请使用新目录；已有参考资源仍兼容。
+运行记录、完成校验、阶段检查点和锁存放于 `${XDG_CACHE_HOME:-~/.cache}/mapploid`。
+可设置 `MAPPLOID_CACHE_DIR=/path/to/cache`（必须位于输出目录之外）；集群续跑请让各节点使用同一个可访问且支持文件锁的共享缓存目录。
+`run.log` 记录具体缓存路径。失败或中断时保留阶段文件，正常完成后自动清理；`--keep-details` 在缓存中保留中间文件。
+复制结果目录不影响查看报告和表格；移动输出、清理缓存或更换缓存路径后无法原地续跑，请使用新输出目录重算。
+缓存中的锁文件用于协调并发，不要在任务运行中删除缓存。参考准备目录的 `assets.json` 等资源文件仍保留。
